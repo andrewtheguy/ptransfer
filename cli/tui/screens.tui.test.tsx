@@ -1,18 +1,18 @@
+import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, parse, sep } from 'node:path';
+import type { TestRendererSetup } from '@opentui/core/testing';
+import { testRender } from '@opentui/react/test-utils';
+import type { ReactNode } from 'react';
+import { act } from 'react';
 import {
   generateMutualClipboardData,
   generateMutualOfferBinary,
 } from '@/lib/code-signaling';
 import { generatePin } from '@/lib/crypto';
 import { setLocale } from '@/lib/i18n';
-import type { TestRendererSetup } from '@opentui/core/testing';
-import { testRender } from '@opentui/react/test-utils';
-import { afterEach, describe, expect, it } from 'bun:test';
-import type { ReactNode } from 'react';
 import { ACCESS_CHECKS_BYPASSED, denyAccess } from '../testing/deny-access';
-import { act } from 'react';
 import { App } from './app';
 import { MaskedField } from './masked-field';
 import { Picker } from './picker';
@@ -113,9 +113,7 @@ async function draw(node: ReactNode): Promise<Screen> {
  * screen wraps where a path is long — a temporary folder on Windows is.
  */
 function unwrapped(frame: string): string {
-  return frame
-    .replace(/[│┌┐└┘─]/g, ' ')
-    .replace(/\s+/g, ' ');
+  return frame.replace(/[│┌┐└┘─]/g, ' ').replace(/\s+/g, ' ');
 }
 
 /** A directory holding one folder and two files, for the picker to list. */
@@ -140,7 +138,9 @@ describe('the path picker', () => {
       />,
     );
     const frame = screen.frame();
-    expect(frame.indexOf(`photos${sep}`)).toBeLessThan(frame.indexOf('notes.txt'));
+    expect(frame.indexOf(`photos${sep}`)).toBeLessThan(
+      frame.indexOf('notes.txt'),
+    );
     expect(frame).toContain(`[ ] photos${sep}`);
     expect(frame).toContain('2.0 KiB');
     expect(frame).toContain('Nothing marked yet');
@@ -324,9 +324,9 @@ describe('the path picker', () => {
         mode="folder"
         start={root}
         title="Receive"
-        accept={async (directory) => {
-          throw new Error(`Cannot save files in ${directory}`);
-        }}
+        accept={(directory) =>
+          Promise.reject(new Error(`Cannot save files in ${directory}`))
+        }
         onDone={(paths) => chosen.push(paths)}
         onCancel={() => {}}
       />,
@@ -724,31 +724,32 @@ describe('the app', () => {
   it.skipIf(ACCESS_CHECKS_BYPASSED)(
     'says so when the folder picked cannot be saved into',
     async () => {
-    const root = await tree();
-    const locked = join(root, 'locked');
-    await mkdir(locked);
-    const restore = await denyAccess(locked, 'write');
-    const was = process.cwd();
-    process.chdir(locked);
-    try {
-      const screen = await draw(<App onExit={() => {}} />);
-      screen.mockInput.pressArrow('down');
-      screen.mockInput.pressEnter();
-      await screen.settle();
-      await screen.mockInput.pasteBracketedText(ONION);
-      screen.mockInput.pressEnter();
-      await screen.settle();
-      // The picker opens in the working directory, which is the one that
-      // cannot be written to, so taking it is refused there.
-      screen.mockInput.pressTab();
-      await screen.settle();
-      expect(screen.frame()).toContain('Cannot save files in');
-      expect(screen.frame()).toContain('where to save');
-    } finally {
-      process.chdir(was);
-      await restore();
-    }
-  });
+      const root = await tree();
+      const locked = join(root, 'locked');
+      await mkdir(locked);
+      const restore = await denyAccess(locked, 'write');
+      const was = process.cwd();
+      process.chdir(locked);
+      try {
+        const screen = await draw(<App onExit={() => {}} />);
+        screen.mockInput.pressArrow('down');
+        screen.mockInput.pressEnter();
+        await screen.settle();
+        await screen.mockInput.pasteBracketedText(ONION);
+        screen.mockInput.pressEnter();
+        await screen.settle();
+        // The picker opens in the working directory, which is the one that
+        // cannot be written to, so taking it is refused there.
+        screen.mockInput.pressTab();
+        await screen.settle();
+        expect(screen.frame()).toContain('Cannot save files in');
+        expect(screen.frame()).toContain('where to save');
+      } finally {
+        process.chdir(was);
+        await restore();
+      }
+    },
+  );
 
   it('leaves with the status a shell gives an interrupted process', async () => {
     const left: number[] = [];
@@ -815,9 +816,7 @@ describe('the run screen', () => {
     const screen = await draw(
       <Run
         title="Send · Tor Onion Service"
-        start={async () => {
-          throw new Error('The circuit would not open');
-        }}
+        start={() => Promise.reject(new Error('The circuit would not open'))}
         onFinished={(status) => left.push(status)}
       />,
     );

@@ -111,7 +111,9 @@ async function runLive(data: Uint8Array) {
       isCancelled: deadlineExceeded,
       stats: createTransferStats('sender'),
       onControlProgress: (checked, healthy) =>
-        process.stdout.write(`\rcontrol relays: ${healthy}/${checked} healthy `),
+        process.stdout.write(
+          `\rcontrol relays: ${healthy}/${checked} healthy `,
+        ),
       onUploadProgress: (p) => {
         if (p.phase === 'health_check') {
           process.stdout.write(

@@ -1,5 +1,3 @@
-import { formatFileSize } from '@/lib/file-utils';
-import { type Localized, t } from '@/lib/i18n';
 import {
   type BoxRenderable,
   CliRenderEvents,
@@ -9,8 +7,14 @@ import {
   type SubmitEvent,
   type TextRenderable,
 } from '@opentui/core';
-import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react';
+import {
+  useKeyboard,
+  useRenderer,
+  useTerminalDimensions,
+} from '@opentui/react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { formatFileSize } from '@/lib/file-utils';
+import { type Localized, t } from '@/lib/i18n';
 import type { Presenter } from '../ui/presenter';
 import { MaskedField } from './masked-field';
 import { createTuiPresenter, shownLabel } from './presenter';
@@ -222,9 +226,7 @@ export function Run({
         <box style={{ flexDirection: 'column' }}>
           {prompt.error && <Problem>{prompt.error}</Problem>}
           <text fg={theme.heading}>{prompt.message}</text>
-          <box
-            style={{ border: true, borderColor: theme.border, height: 3 }}
-          >
+          <box style={{ border: true, borderColor: theme.border, height: 3 }}>
             {prompt.kind === 'secret' ? (
               <MaskedField onSubmit={prompt.submit} />
             ) : (
@@ -325,10 +327,16 @@ function HandedValue({
       const local = own.getSelection();
       if (part === '' || !local) return;
       const edge = oneLine ? 0 : 1;
-      const taken = widen(item.value, local.start, part, [from, selection.focus], {
-        top: frame.y + edge,
-        bottom: frame.y + frame.height - 1 - edge,
-      });
+      const taken = widen(
+        item.value,
+        local.start,
+        part,
+        [from, selection.focus],
+        {
+          top: frame.y + edge,
+          bottom: frame.y + frame.height - 1 - edge,
+        },
+      );
       const ok = renderer.copyToClipboardOSC52(taken);
       const what =
         taken === item.value
@@ -361,7 +369,11 @@ function HandedValue({
   return (
     <box
       ref={box}
-      style={{ border: true, borderColor: theme.border, height: LONG_VALUE + 2 }}
+      style={{
+        border: true,
+        borderColor: theme.border,
+        height: LONG_VALUE + 2,
+      }}
       title={t({
         en: ` ${label} · ${item.value.length} characters `,
         es: ` ${label} · ${item.value.length} caracteres `,

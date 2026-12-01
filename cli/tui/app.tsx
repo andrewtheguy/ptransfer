@@ -1,13 +1,13 @@
-import { t } from '@/lib/i18n';
-import { parseOnionAddress } from '@/lib/tor/onion-address';
-import { DEFAULT_TOR_BRIDGE, type TorBridge } from '@/lib/tor/bridge';
 import type { SelectOption } from '@opentui/core';
 import { useKeyboard } from '@opentui/react';
 import { useState } from 'react';
+import { t } from '@/lib/i18n';
+import { DEFAULT_TOR_BRIDGE, type TorBridge } from '@/lib/tor/bridge';
+import { parseOnionAddress } from '@/lib/tor/onion-address';
 import { defaultCacheDir } from '../cache-dir';
 import { receiveByCode } from '../code/receive';
-import { INTERRUPTED_STATUS, interrupt } from '../interrupt';
 import { sendByCode } from '../code/send';
+import { INTERRUPTED_STATUS, interrupt } from '../interrupt';
 import { receiveByPin } from '../pin/receive';
 import { sendByPin } from '../pin/send';
 import type { TorOptions } from '../tor/bootstrap';
@@ -286,7 +286,9 @@ export function App({ onExit }: { onExit(status: number): void }) {
           onBridge={() =>
             setBridge((was) => (was === 'websocket' ? 'webrtc' : 'websocket'))
           }
-          onAccept={(accepted) => setStage({ name: 'receive-folder', accepted })}
+          onAccept={(accepted) =>
+            setStage({ name: 'receive-folder', accepted })
+          }
           onCancel={() => setStage({ name: 'home' })}
         />
       );

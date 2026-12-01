@@ -46,14 +46,18 @@ import {
 
 const KNOWN_SCENARIOS = ['direct', 'folder', 'relay', 'anonymous'];
 const SCENARIOS = new Set(
-  (process.env.SCENARIOS ?? 'direct,folder,relay').split(',').map((s) => s.trim()),
+  (process.env.SCENARIOS ?? 'direct,folder,relay')
+    .split(',')
+    .map((s) => s.trim()),
 );
 // A typo or an empty list would otherwise run nothing and report a pass.
 const unknown = [...SCENARIOS].filter((s) => !KNOWN_SCENARIOS.includes(s));
 if (unknown.length > 0 || SCENARIOS.size === 0) {
   throw new Error(
     `SCENARIOS must name at least one of ${KNOWN_SCENARIOS.join(', ')}` +
-      (unknown.length > 0 ? `; unknown: ${unknown.map((s) => JSON.stringify(s)).join(', ')}` : ''),
+      (unknown.length > 0
+        ? `; unknown: ${unknown.map((s) => JSON.stringify(s)).join(', ')}`
+        : ''),
   );
 }
 const TIMEOUT_MS = Number(process.env.TIMEOUT_MS ?? 8 * 60_000);
@@ -93,10 +97,14 @@ interface Cli {
 /** One CLI process, its output relayed line by line and kept. */
 function runCli(label: string, args: string[], cwd = WEB_ROOT): Cli {
   // Absolute, since a receiver runs from its own inbox directory.
-  const child = spawn('bun', [join(WEB_ROOT, 'cli', 'main.ts'), ...args, ...VERBOSE], {
-    cwd,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  const child = spawn(
+    'bun',
+    [join(WEB_ROOT, 'cli', 'main.ts'), ...args, ...VERBOSE],
+    {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
   children.push(child);
 
   let stdout = '';
@@ -110,7 +118,10 @@ function runCli(label: string, args: string[], cwd = WEB_ROOT): Cli {
     const newline = stdout.indexOf('\n');
     if (newline >= 0) resolveFirst(stdout.slice(0, newline));
     for (const line of text.split('\n')) {
-      if (line) say(`[${label} out] ${line.length > 80 ? `${line.slice(0, 77)}...` : line}`);
+      if (line)
+        say(
+          `[${label} out] ${line.length > 80 ? `${line.slice(0, 77)}...` : line}`,
+        );
     }
   });
   child.stderr?.setEncoding('utf8');
@@ -135,7 +146,9 @@ function codeFrom(cli: Cli, label: string): Promise<string> {
     Promise.race([
       cli.firstLine,
       cli.exited.then((status) => {
-        throw new Error(`the ${label} exited with status ${status} before printing its code`);
+        throw new Error(
+          `the ${label} exited with status ${status} before printing its code`,
+        );
       }),
     ]),
     TIMEOUT_MS,
@@ -147,11 +160,14 @@ function codeFrom(cli: Cli, label: string): Promise<string> {
  * Settles once both processes exit 0, and rejects as soon as either exits
  * otherwise, rather than waiting on the other to time out.
  */
-function bothSucceed(processes: { label: string; exited: Promise<number> }[]): Promise<void> {
+function bothSucceed(
+  processes: { label: string; exited: Promise<number> }[],
+): Promise<void> {
   return Promise.all(
     processes.map(({ label, exited }) =>
       exited.then((status) => {
-        if (status !== 0) throw new Error(`the ${label} exited with status ${status}`);
+        if (status !== 0)
+          throw new Error(`the ${label} exited with status ${status}`);
       }),
     ),
   ).then(() => undefined);
@@ -164,12 +180,21 @@ function bothSucceed(processes: { label: string; exited: Promise<number> }[]): P
 async function transfer(
   paths: string[],
   inbox: string,
-  options: { viaOut?: boolean; senderArgs?: string[]; receiverArgs?: string[] } = {},
+  options: {
+    viaOut?: boolean;
+    senderArgs?: string[];
+    receiverArgs?: string[];
+  } = {},
 ): Promise<string> {
   // Emptied first: a retried scenario must not meet what its first try left.
   await rm(inbox, { recursive: true, force: true });
   await mkdir(inbox);
-  const sender = runCli('sender', ['send', '--code', ...paths, ...(options.senderArgs ?? [])]);
+  const sender = runCli('sender', [
+    'send',
+    '--code',
+    ...paths,
+    ...(options.senderArgs ?? []),
+  ]);
   const offer = await codeFrom(sender, 'sender');
   say(`the sender's code is ${offer.length} characters`);
 
@@ -211,7 +236,11 @@ async function oneFile(
   console.log(`\n=== CLI sender -> CLI receiver: ${scenario} ===`);
   const source = join(ARTIFACTS, `${scenario}.bin`);
   await writeFile(source, crypto.getRandomValues(new Uint8Array(bytes)));
-  const saved = await transfer([source], join(ARTIFACTS, `inbox-${scenario}`), options);
+  const saved = await transfer(
+    [source],
+    join(ARTIFACTS, `inbox-${scenario}`),
+    options,
+  );
   if (basename(saved) !== `${scenario}.bin`) {
     throw new Error(`the receiver saved an unexpected name: ${saved}`);
   }
@@ -228,13 +257,20 @@ async function folder(): Promise<void> {
     'loose.txt': new TextEncoder().encode('a loose file\n'),
   };
   await writeFile(join(album, 'cover.txt'), sent['album/cover.txt']);
-  await writeFile(join(album, 'nested', 'ünïcødé.bin'), sent['album/nested/ünïcødé.bin']);
+  await writeFile(
+    join(album, 'nested', 'ünïcødé.bin'),
+    sent['album/nested/ünïcødé.bin'],
+  );
   const loose = join(ARTIFACTS, 'loose.txt');
   await writeFile(loose, sent['loose.txt']);
 
-  const saved = await transfer([album, loose], join(ARTIFACTS, 'inbox-folder'), {
-    viaOut: true,
-  });
+  const saved = await transfer(
+    [album, loose],
+    join(ARTIFACTS, 'inbox-folder'),
+    {
+      viaOut: true,
+    },
+  );
   if (!/^files_\d{14}\.zip$/.test(basename(saved))) {
     throw new Error(`the receiver saved an unexpected name: ${saved}`);
   }
@@ -287,7 +323,9 @@ try {
       }),
     );
   }
-  console.log(`\n${passedLine('Code Exchange CLI transfers', elapsed(), retried)}`);
+  console.log(
+    `\n${passedLine('Code Exchange CLI transfers', elapsed(), retried)}`,
+  );
 } catch (error) {
   console.error(`\n[FAIL] ${error instanceof Error ? error.message : error}`);
   process.exitCode = 1;

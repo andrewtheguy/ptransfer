@@ -116,7 +116,9 @@ function runCli(label: string, args: string[], cwd = WEB_ROOT): Cli {
     if (newline >= 0) resolveFirst(stdout.slice(0, newline));
     for (const line of text.split('\n')) {
       if (line) {
-        say(`[${label} out] ${line.length > 80 ? `${line.slice(0, 77)}...` : line}`);
+        say(
+          `[${label} out] ${line.length > 80 ? `${line.slice(0, 77)}...` : line}`,
+        );
       }
     }
   });
@@ -160,7 +162,9 @@ async function handedBy(
   );
   const value = line.slice(line.indexOf(': ') + 2).trim();
   if (!value || !line.includes(': ')) {
-    throw new Error(`the ${label} printed ${JSON.stringify(line)}, not a ${what}`);
+    throw new Error(
+      `the ${label} printed ${JSON.stringify(line)}, not a ${what}`,
+    );
   }
   return value;
 }
@@ -335,7 +339,9 @@ try {
       }),
     );
   }
-  console.log(`\n${passedLine('PIN Exchange CLI transfers', elapsed(), retried)}`);
+  console.log(
+    `\n${passedLine('PIN Exchange CLI transfers', elapsed(), retried)}`,
+  );
 } catch (error) {
   console.error(`\n[FAIL] ${error instanceof Error ? error.message : error}`);
   process.exitCode = 1;

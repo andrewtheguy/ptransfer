@@ -41,6 +41,15 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
+  DEFAULT_LOCALE,
+  isLocale,
+  type Locale,
+  localizePath,
+  setLocale,
+  t,
+} from '../src/lib/i18n.ts';
+import { linkLocale } from '../src/lib/link-locale.ts';
+import {
   assertSameBytes,
   ensureWebServer,
   findBrowser,
@@ -55,15 +64,6 @@ import {
   warmWebApp,
   withTimeout,
 } from './support/live-harness.ts';
-import {
-  DEFAULT_LOCALE,
-  isLocale,
-  type Locale,
-  localizePath,
-  setLocale,
-  t,
-} from '../src/lib/i18n.ts';
-import { linkLocale } from '../src/lib/link-locale.ts';
 
 const DEFAULT_SCENARIOS = [
   'web-to-cli',
@@ -123,7 +123,12 @@ interface Cli {
 function runCli(label: string, args: string[], cwd = WEB_ROOT): Cli {
   // `--lang` always, so the person running this gets the language asked for
   // whatever their own environment's locale is.
-  const cliArgs = [join(WEB_ROOT, 'cli', 'main.ts'), '--lang', UI_LANG, ...args];
+  const cliArgs = [
+    join(WEB_ROOT, 'cli', 'main.ts'),
+    '--lang',
+    UI_LANG,
+    ...args,
+  ];
   const child = spawn('bun', cliArgs, {
     cwd,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -155,7 +160,8 @@ function runCli(label: string, args: string[], cwd = WEB_ROOT): Cli {
     child,
     code: Promise.race([firstLine, failed]),
     result: exited.then((status) => {
-      if (status !== 0) throw new Error(`the ${label} exited with status ${status}`);
+      if (status !== 0)
+        throw new Error(`the ${label} exited with status ${status}`);
       return stdout.trim().split('\n').pop() ?? '';
     }),
   };
@@ -200,7 +206,10 @@ async function webToCli(
       ? 'web-to-cli-relay'
       : 'web-to-cli';
   console.log(`\n=== ${scenario} ===`);
-  const source = await makePayload(`${scenario}.bin`, relay ? 500_000 : 2_000_000);
+  const source = await makePayload(
+    `${scenario}.bin`,
+    relay ? 500_000 : 2_000_000,
+  );
   const inbox = join(ARTIFACTS, `inbox-${scenario}`);
   await mkdir(inbox);
   const context = await activeBrowser.newContext();
@@ -238,7 +247,11 @@ async function webToCli(
       inbox,
     );
     receiver.child.stdin?.write(`${offer}\n`);
-    const answer = await withTimeout(receiver.code, TIMEOUT_MS, "the CLI's response");
+    const answer = await withTimeout(
+      receiver.code,
+      TIMEOUT_MS,
+      "the CLI's response",
+    );
     say(`the CLI's response is ${answer.length} characters`);
 
     await page
@@ -260,7 +273,11 @@ async function webToCli(
       })
       .click();
 
-    const saved = await withTimeout(receiver.result, TIMEOUT_MS, 'the CLI to save the file');
+    const saved = await withTimeout(
+      receiver.result,
+      TIMEOUT_MS,
+      'the CLI to save the file',
+    );
     try {
       await page
         .getByText(
@@ -314,7 +331,9 @@ async function webToCliPinLink(activeBrowser: PwBrowser): Promise<void> {
     // An English link names no language; a Spanish one names Spanish.
     const named = linkLocale(new URL(link).hash);
     if (named !== (UI_LANG === DEFAULT_LOCALE ? undefined : UI_LANG)) {
-      throw new Error(`the ${UI_LANG} tab's link names ${named ?? 'no language'}`);
+      throw new Error(
+        `the ${UI_LANG} tab's link names ${named ?? 'no language'}`,
+      );
     }
 
     const receiver = runCli('cli receiver', ['receive', '--pin'], inbox);
@@ -340,7 +359,11 @@ async function webToCliPinLink(activeBrowser: PwBrowser): Promise<void> {
       })
       .click();
 
-    const saved = await withTimeout(receiver.result, TIMEOUT_MS, 'the CLI to save the file');
+    const saved = await withTimeout(
+      receiver.result,
+      TIMEOUT_MS,
+      'the CLI to save the file',
+    );
     await page
       .getByText(
         t({ en: 'Transfer Complete!', es: '¡Transferencia completada!' }),
@@ -358,10 +381,16 @@ async function webToCliPinLink(activeBrowser: PwBrowser): Promise<void> {
 }
 
 /** `ptransfer send --code` sends; a tab takes it. */
-async function cliToWeb(activeBrowser: PwBrowser, relay: boolean): Promise<void> {
+async function cliToWeb(
+  activeBrowser: PwBrowser,
+  relay: boolean,
+): Promise<void> {
   const scenario = relay ? 'cli-to-web-relay' : 'cli-to-web';
   console.log(`\n=== ${scenario} ===`);
-  const source = await makePayload(`${scenario}.bin`, relay ? 500_000 : 2_000_000);
+  const source = await makePayload(
+    `${scenario}.bin`,
+    relay ? 500_000 : 2_000_000,
+  );
   const context = await activeBrowser.newContext({ acceptDownloads: true });
   const page = await context.newPage();
   const assertNoPageErrors = instrumentPage(page, 'web receiver');
@@ -468,7 +497,10 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 try {
   const chromium = await loadChromium();
   const executablePath = await findBrowser();
-  const server = await ensureWebServer(await readPackageIdentity(), REQUESTED_WEB_URL);
+  const server = await ensureWebServer(
+    await readPackageIdentity(),
+    REQUESTED_WEB_URL,
+  );
   webUrl = server.url;
   ownedWebServer = server.process;
   browser = await chromium.launch({

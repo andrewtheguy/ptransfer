@@ -26,7 +26,9 @@
     "webtor:local": "bun scripts/webtor-source.ts local",
     "webtor:released": "bun scripts/webtor-source.ts released",
     "test:live:nostr-file": "bun tests/live_nostr_file_e2e.ts",
-    "test:live:web": "bun tests/live_web_to_web_e2e.ts"
+    "test:live:web": "bun tests/live_web_to_web_e2e.ts",
+    "format": "biome check --write",
+    "format:check": "biome format"
   },
   "dependencies": {
     "@andrewtheguy/fast-qr-wasm": "https://github.com/andrewtheguy/fast_qr/releases/download/v0.0.5/andrewtheguy-fast-qr-wasm-0.0.5.tgz",

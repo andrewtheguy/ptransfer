@@ -1,3 +1,6 @@
+import type { SelectOption } from '@opentui/core';
+import { useKeyboard } from '@opentui/react';
+import { useEffect, useRef, useState } from 'react';
 import { formatFileSize } from '@/lib/file-utils';
 import { t } from '@/lib/i18n';
 import {
@@ -5,9 +8,6 @@ import {
   TOR_BRIDGE_LABELS,
   type TorBridge,
 } from '@/lib/tor/bridge';
-import type { SelectOption } from '@opentui/core';
-import { useKeyboard } from '@opentui/react';
-import { useEffect, useRef, useState } from 'react';
 import type { TransferSource } from '@/lib/transfer-source';
 import { openSelection, type Selection } from '../transfer/selection';
 import { torSendCaution, torSendRefusal } from '../transfer/tor-send';
@@ -171,7 +171,8 @@ export function SendMode({
     }
     if (key.name === 'b') {
       change({
-        bridge: settings.current.bridge === 'websocket' ? 'webrtc' : 'websocket',
+        bridge:
+          settings.current.bridge === 'websocket' ? 'webrtc' : 'websocket',
       });
     }
   });
@@ -194,7 +195,8 @@ export function SendMode({
   };
 
   const usesTor = mode === 'tor' || anonymous;
-  const caution = opened && mode === 'tor' ? torSendCaution(opened.source) : null;
+  const caution =
+    opened && mode === 'tor' ? torSendCaution(opened.source) : null;
 
   return (
     <Screen
