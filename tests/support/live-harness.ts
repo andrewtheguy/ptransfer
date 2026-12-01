@@ -149,7 +149,11 @@ export async function retryOnce(
 }
 
 /** The closing line of a live run that passed, naming any retried scenario. */
-export function passedLine(what: string, elapsed: string, retried: string[]): string {
+export function passedLine(
+  what: string,
+  elapsed: string,
+  retried: string[],
+): string {
   return retried.length === 0
     ? `All ${what} passed in ${elapsed}.`
     : `All ${what} passed in ${elapsed}; ${retried.join(', ')} only on retry, likely the network (see AGENTS.md).`;
@@ -506,7 +510,9 @@ export async function warmWebApp(
       waitUntil: 'networkidle',
     });
     await page.getByRole('tab', { name: 'Paste', exact: true }).click();
-    await page.goto(new URL('/send', webUrl).href, { waitUntil: 'networkidle' });
+    await page.goto(new URL('/send', webUrl).href, {
+      waitUntil: 'networkidle',
+    });
     await page
       .locator('input[type="file"]')
       .first()

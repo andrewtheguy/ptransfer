@@ -74,7 +74,10 @@ const say = (line: string) => console.log(`${elapsed().padStart(8)} ${line}`);
 /** A small, compressible payload: the Tor transport carries at most 1 MiB. */
 async function makePayload(name: string): Promise<string> {
   const path = join(ARTIFACTS, name);
-  await writeFile(path, 'pTransfer over Tor, browser to browser.\n'.repeat(400));
+  await writeFile(
+    path,
+    'pTransfer over Tor, browser to browser.\n'.repeat(400),
+  );
   return path;
 }
 

@@ -1,9 +1,9 @@
-import { formatFileSize } from '@/lib/file-utils';
-import { t } from '@/lib/i18n';
-import { useKeyboard } from '@opentui/react';
 import { homedir } from 'node:os';
 import { sep } from 'node:path';
+import { useKeyboard } from '@opentui/react';
 import { useEffect, useRef, useState } from 'react';
+import { formatFileSize } from '@/lib/file-utils';
+import { t } from '@/lib/i18n';
 import {
   DRIVES,
   type Entry,
@@ -91,9 +91,7 @@ export function Picker({
       } catch (error) {
         if (!current) return;
         setEntries([]);
-        setFailure(
-          error instanceof Error ? error.message : String(error),
-        );
+        setFailure(error instanceof Error ? error.message : String(error));
       }
     })();
     return () => {
@@ -221,9 +219,10 @@ export function Picker({
     directory === DRIVES
       ? t({ en: 'Drives', es: 'Unidades' })
       : shortenPath(directory, home);
-  const window = Array.from({ length: WINDOW }, (_, row) => offset + row).filter(
-    (index) => index < total,
-  );
+  const window = Array.from(
+    { length: WINDOW },
+    (_, row) => offset + row,
+  ).filter((index) => index < total);
 
   return (
     <Screen
@@ -272,7 +271,13 @@ export function Picker({
             return (
               <text
                 key={entry?.path ?? '..'}
-                fg={here ? theme.accent : entry?.directory ? theme.heading : undefined}
+                fg={
+                  here
+                    ? theme.accent
+                    : entry?.directory
+                      ? theme.heading
+                      : undefined
+                }
               >
                 {`${here ? '▸' : ' '} ${box} ${name.padEnd(34).slice(0, 34)} ${size.padStart(9)}`}
               </text>

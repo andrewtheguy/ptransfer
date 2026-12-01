@@ -275,7 +275,14 @@ bun run dev
 
 # Build for production
 bun run build
+
+# Format with Biome and apply its safe fixes; format:check only reports
+bun run format
+bun run format:check
 ```
+
+`.github/workflows/format.yml` runs `bun run format:check` on every push to
+`main` and on pull requests.
 
 ### Cloudflare Pages
 

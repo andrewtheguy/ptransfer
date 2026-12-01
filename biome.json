@@ -5,10 +5,17 @@
     "includes": [
       "src/**/*.ts",
       "src/**/*.tsx",
+      "src/**/*.css",
       "cli/**/*.ts",
+      "cli/**/*.tsx",
       "scripts/**/*.ts",
-      "vite.config.ts"
+      "tests/**/*.ts",
+      "vite.config.ts",
+      "*.json"
     ]
+  },
+  "css": {
+    "parser": { "tailwindDirectives": true }
   },
   "formatter": {
     "enabled": true,
@@ -22,6 +29,12 @@
     }
   },
   "assist": { "enabled": true },
+  "overrides": [
+    {
+      "includes": ["cli/tui/**"],
+      "linter": { "rules": { "a11y": "off" } }
+    }
+  ],
   "linter": {
     "enabled": true,
     "rules": {

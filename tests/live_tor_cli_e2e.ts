@@ -211,7 +211,9 @@ async function cliToCli(): Promise<void> {
 }
 
 async function cliToCliFolder(): Promise<void> {
-  console.log('\n=== CLI sender -> CLI receiver, a folder and a file (Tor) ===');
+  console.log(
+    '\n=== CLI sender -> CLI receiver, a folder and a file (Tor) ===',
+  );
   const folder = join(ARTIFACTS, 'album');
   await mkdir(join(folder, 'nested'), { recursive: true });
   const sent: Record<string, Uint8Array> = {
@@ -243,7 +245,9 @@ async function cliToCliFolder(): Promise<void> {
       throw new Error(`${name} came out of the ZIP changed`);
     }
   }
-  say(`[PASS] cli -> cli folder: ${names.length} files intact in ${basename(saved)}`);
+  say(
+    `[PASS] cli -> cli folder: ${names.length} files intact in ${basename(saved)}`,
+  );
 }
 
 async function cleanup(): Promise<void> {

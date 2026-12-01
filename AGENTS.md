@@ -62,7 +62,9 @@
 - Always run `bun run lint` and then `bunx tsc -b` for any javascript changes to
   check and fix any issues after javascript related changes before committing
   code. `tsc -b` type-checks `cli/` through `tsconfig.cli.json`, with no DOM
-  library, which is what keeps browser-only code out of it.
+  library, which is what keeps browser-only code out of it. `bun run format`
+  applies Biome's formatting and safe fixes; `bun run format:check`, which CI
+  runs, fails on anything left unformatted.
 - This repo has slow opt in tests, don't run `bun test` directly on normal flow
   when those opt in tests are not expected to run.
 - `bun run test:tui` renders the terminal UI's screens under `bun test` with

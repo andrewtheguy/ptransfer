@@ -1,5 +1,8 @@
+import type { SubmitEvent } from '@opentui/core';
+import { useKeyboard } from '@opentui/react';
+import { useState } from 'react';
 import { isAnonymousOffer, parseMutualPayload } from '@/lib/code-signaling';
-import { t, type Localized } from '@/lib/i18n';
+import { type Localized, t } from '@/lib/i18n';
 import {
   classifyReceiveText,
   looksLikeOffer,
@@ -8,9 +11,6 @@ import {
   type ReceiveInput,
 } from '@/lib/receive-input';
 import { TOR_BRIDGE_LABELS, type TorBridge } from '@/lib/tor/bridge';
-import type { SubmitEvent } from '@opentui/core';
-import { useKeyboard } from '@opentui/react';
-import { useState } from 'react';
 import { FIELD_MAX, Gap, Note, Problem, Screen } from './screen';
 import { theme } from './theme';
 

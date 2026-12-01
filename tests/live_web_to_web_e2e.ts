@@ -28,6 +28,14 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  getLocale,
+  type Locale,
+  localizePath,
+  setLocale,
+  t,
+} from '../src/lib/i18n.ts';
+import { linkLocale } from '../src/lib/link-locale.ts';
+import {
   assertSameBytes,
   ensureWebServer,
   findBrowser,
@@ -40,14 +48,6 @@ import {
   terminate,
   WEB_ROOT,
 } from './support/live-harness.ts';
-import {
-  getLocale,
-  type Locale,
-  localizePath,
-  setLocale,
-  t,
-} from '../src/lib/i18n.ts';
-import { linkLocale } from '../src/lib/link-locale.ts';
 
 const REQUESTED_WEB_URL = new URL(
   process.env.PTRANSFER_WEB_URL ?? 'http://127.0.0.1:4173',
@@ -157,7 +157,9 @@ async function webToWeb(
   // Isolated contexts: two independent tabs with no shared storage, exactly
   // like a sender and a receiver on different machines.
   const senderContext = await activeBrowser.newContext();
-  const receiverContext = await activeBrowser.newContext({ acceptDownloads: true });
+  const receiverContext = await activeBrowser.newContext({
+    acceptDownloads: true,
+  });
   const senderPage = await senderContext.newPage();
   const receiverPage = await receiverContext.newPage();
   const assertNoSenderErrors = instrumentPage(senderPage, 'web sender');
@@ -166,7 +168,10 @@ async function webToWeb(
     const source = join(WEB_ROOT, 'README.md');
 
     await senderPage.goto(pageUrl('/send'), { waitUntil: 'domcontentloaded' });
-    await senderPage.locator('input[type="file"]').first().setInputFiles(source);
+    await senderPage
+      .locator('input[type="file"]')
+      .first()
+      .setInputFiles(source);
     await senderPage
       .getByRole('button', {
         name: t({
@@ -210,7 +215,9 @@ async function webToWeb(
       }
       const filledIn = await receiverInput.inputValue();
       if (filledIn !== pin) {
-        throw new Error(`The link filled in ${JSON.stringify(filledIn)}, not the PIN`);
+        throw new Error(
+          `The link filled in ${JSON.stringify(filledIn)}, not the PIN`,
+        );
       }
       console.log(`[e2e] the link opened ${landedOn} with the PIN filled in`);
     } else {
@@ -310,7 +317,9 @@ try {
   await webToWeb(browser, 'pin-link-es', 'es', true);
   console.log(`\nWEB -> WEB LIVE TEST PASSED\nArtifacts: ${ARTIFACTS}`);
 } catch (error) {
-  console.error(`\nWEB -> WEB LIVE TEST FAILED\n${(error as Error).stack ?? error}`);
+  console.error(
+    `\nWEB -> WEB LIVE TEST FAILED\n${(error as Error).stack ?? error}`,
+  );
   console.error(`Artifacts: ${ARTIFACTS}`);
   process.exitCode = 1;
 } finally {

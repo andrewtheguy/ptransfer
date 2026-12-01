@@ -1,6 +1,6 @@
-import { t } from '@/lib/i18n';
 import { createCliRenderer } from '@opentui/core';
 import { createRoot } from '@opentui/react';
+import { t } from '@/lib/i18n';
 import { routeDiagnostics } from '../diagnostics';
 import { UsageError } from '../usage';
 import { App } from './app';
