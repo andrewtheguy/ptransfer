@@ -1,6 +1,10 @@
 import type { Event } from 'nostr-tools';
 import { t } from '../i18n';
-import { DEFAULT_RELAYS, normalizeRelayUrl } from '../nostr/relays';
+import {
+  DEFAULT_RELAYS,
+  NIP66_RELAYS,
+  normalizeRelayUrl,
+} from '../nostr/relays';
 import {
   CONTROL_PROBE_BYTES,
   CONTROL_PROBE_TIMEOUT_MS,
@@ -122,14 +126,16 @@ export interface UploadRelaySelection {
   unprobedCandidates: string[];
 }
 
-/** Excluded-URL matcher: the given relays plus the signaling seed pool. */
+/** Excluded-URL matcher: the given relays plus both discovery seed pools. */
 function storageExclusion(
   excludeRelays: string[],
   seeds: string[],
 ): (url: string) => boolean {
   // The seeds are also filtered here (not just in discovery) so a stale
   // candidate cache written before seeds were barred cannot resurface them.
-  const excluded = new Set(canonicalUrls([...excludeRelays, ...seeds]));
+  const excluded = new Set(
+    canonicalUrls([...excludeRelays, ...NIP66_RELAYS, ...seeds]),
+  );
   return (url: string) => {
     const normalized = normalizeRelayUrl(url);
     return normalized === null || excluded.has(normalized);
@@ -160,7 +166,9 @@ async function discoverStorageCandidates(
   // the control set and its socket would be closed out from under the
   // control channel it is carrying.
   const controlSet = new Set(canonicalUrls(excludeRelays));
-  const doneSeeds = seeds.filter((url) => !controlSet.has(url));
+  const doneSeeds = [...NIP66_RELAYS, ...seeds].filter(
+    (url) => !controlSet.has(url),
+  );
   if (doneSeeds.length > 0) pool.close?.(doneSeeds);
   return candidates;
 }

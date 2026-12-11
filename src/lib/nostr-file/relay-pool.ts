@@ -1,7 +1,11 @@
 import type { Event, Filter } from 'nostr-tools';
 import { wipeBufferSource } from '../crypto/memory';
 import { generateEphemeralKeys } from '../nostr/events';
-import { DEFAULT_RELAYS, normalizeRelayUrl } from '../nostr/relays';
+import {
+  DEFAULT_RELAYS,
+  NIP66_RELAYS,
+  normalizeRelayUrl,
+} from '../nostr/relays';
 import { chunkAad, decodeChunkContent, encodeChunkContent } from './codec';
 import {
   BACKGROUND_PROBE_CONCURRENCY,
@@ -284,32 +288,66 @@ export function parseRelayCandidates(events: Event[]): string[] {
   return [...seen];
 }
 
-/**
- * Discover relay candidates from the seed relays via NIP-66/NIP-65 queries.
- * The seeds are only queried, never returned: `DEFAULT_RELAYS` is the
- * signaling pool and must never carry chunks, so a seed named by a discovery
- * event is dropped too, and a failed discovery yields an empty list (the
- * upload then refuses to start) rather than degrading to the seeds.
- */
+async function queryDiscoveryPage(
+  pool: NostrFilePool,
+  relays: string[],
+  filter: Filter,
+): Promise<Event[]> {
+  try {
+    return await pool.querySync(relays, filter, {
+      maxWait: DISCOVERY_PAGE_MAX_WAIT_MS,
+    });
+  } catch {
+    return [];
+  }
+}
+
+// Choose the NIP-66 source on the first page. Keep paging that source so
+// reaching the end of its history doesn't trigger a second scan.
+async function firstDiscoveryPage(
+  pool: NostrFilePool,
+  seeds: string[],
+  excluded: Set<string>,
+  kind: number,
+  limit: number,
+  stopped?: () => boolean,
+) {
+  const filter = { kinds: [kind], limit };
+  if (kind === KIND_RELAY_DISCOVERY) {
+    const relays = [...NIP66_RELAYS];
+    const events = await queryDiscoveryPage(pool, relays, filter);
+    if (
+      stopped?.() ||
+      parseRelayCandidates(events).some((url) => !excluded.has(url))
+    ) {
+      return { relays, events };
+    }
+  }
+  return {
+    relays: seeds,
+    events: await queryDiscoveryPage(pool, seeds, filter),
+  };
+}
+
+/** Sample both discovery kinds, keeping all seeds out of the storage ring. */
 export async function discoverRelayCandidates(
   pool: NostrFilePool,
   seeds: string[] = [...DEFAULT_RELAYS],
 ): Promise<string[]> {
   const canonicalSeeds = canonicalUrls(seeds);
-  const queries = [
-    { kinds: [KIND_RELAY_DISCOVERY], limit: DISCOVERY_CANDIDATE_LIMIT },
-    { kinds: [KIND_RELAY_LIST], limit: DISCOVERY_CANDIDATE_LIMIT },
-  ];
-  const results = await Promise.allSettled(
-    queries.map((filter) =>
-      pool.querySync(canonicalSeeds, filter, { maxWait: 8000 }),
+  const seedSet = new Set([...NIP66_RELAYS, ...canonicalSeeds]);
+  const pages = await Promise.all(
+    [KIND_RELAY_DISCOVERY, KIND_RELAY_LIST].map((kind) =>
+      firstDiscoveryPage(
+        pool,
+        canonicalSeeds,
+        seedSet,
+        kind,
+        DISCOVERY_CANDIDATE_LIMIT,
+      ),
     ),
   );
-  const events = results.flatMap((r) =>
-    r.status === 'fulfilled' ? r.value : [],
-  );
-  const seedSet = new Set(canonicalSeeds);
-  return parseRelayCandidates(events)
+  return parseRelayCandidates(pages.flatMap((page) => page.events))
     .filter((url) => !seedSet.has(url))
     .slice(0, DISCOVERY_CANDIDATE_CAP);
 }
@@ -341,7 +379,7 @@ export async function discoverAllRelayCandidates(
   } = {},
 ): Promise<string[]> {
   const canonicalSeeds = canonicalUrls(seeds);
-  const seedSet = new Set(canonicalSeeds);
+  const seedSet = new Set([...NIP66_RELAYS, ...canonicalSeeds]);
   const found = new Set<string>();
   const pageLimit = opts.pageLimit ?? DISCOVERY_PAGE_LIMIT;
   const maxPages = opts.maxPages ?? DISCOVERY_MAX_PAGES;
@@ -349,19 +387,26 @@ export async function discoverAllRelayCandidates(
     opts.signal?.aborted === true || opts.isCancelled?.() === true;
 
   for (const kind of [KIND_RELAY_DISCOVERY, KIND_RELAY_LIST]) {
+    if (stopped() || maxPages <= 0) return [...found];
+    const first = await firstDiscoveryPage(
+      pool,
+      canonicalSeeds,
+      seedSet,
+      kind,
+      pageLimit,
+      stopped,
+    );
     let until: number | undefined;
     for (let page = 0; page < maxPages; page++) {
       if (stopped()) return [...found];
-      const filter: Filter = { kinds: [kind], limit: pageLimit };
-      if (until !== undefined) filter.until = until;
-      let events: Event[];
-      try {
-        events = await pool.querySync(canonicalSeeds, filter, {
-          maxWait: DISCOVERY_PAGE_MAX_WAIT_MS,
-        });
-      } catch {
-        break;
-      }
+      const events =
+        until === undefined
+          ? first.events
+          : await queryDiscoveryPage(pool, first.relays, {
+              kinds: [kind],
+              limit: pageLimit,
+              until,
+            });
       if (events.length === 0) break;
       for (const url of parseRelayCandidates(events)) {
         if (!seedSet.has(url)) found.add(url);
@@ -596,7 +641,7 @@ export async function sweepRelayHealth(
   const transferRelays = canonicalUrls(opts.excludeRelays ?? []);
   // Signaling relays are chosen for small messages and must never carry
   // chunks, so they stay out of the sweep exactly as they stay out of a ring.
-  const excluded = new Set([...transferRelays, ...seeds]);
+  const excluded = new Set([...transferRelays, ...NIP66_RELAYS, ...seeds]);
 
   const aborted = new Promise<null>((resolve) => {
     const signal = opts.signal;
@@ -627,7 +672,9 @@ export async function sweepRelayHealth(
   // Discovery reopened the seeds; the ones not carrying this transfer are
   // done again. Not on an abort, whose caller is about to destroy the pool.
   if (raced !== null) {
-    const doneSeeds = seeds.filter((url) => !transferRelays.includes(url));
+    const doneSeeds = [...NIP66_RELAYS, ...seeds].filter(
+      (url) => !transferRelays.includes(url),
+    );
     if (doneSeeds.length > 0) pool.close?.(doneSeeds);
   }
 
@@ -777,7 +824,7 @@ export async function getRelayCandidates(
     // changed, is still sitting in them. Barring seeds here too is what makes
     // `merged` — which is written straight back to the candidate cache —
     // self-healing rather than carrying such an entry forever.
-    const seedSet = new Set(seeds);
+    const seedSet = new Set([...NIP66_RELAYS, ...seeds]);
     const cachedCandidates =
       state &&
       state.discoveredAt <= now &&
