@@ -218,7 +218,6 @@ async function webToCli(
   try {
     await page.goto(pageUrl('/send'), { waitUntil: 'domcontentloaded' });
     await page.locator('input[type="file"]').first().setInputFiles(source);
-    await page.locator('#send-mode-code').click();
     if (anonymous) {
       await page
         .getByText(t({ en: 'Advanced options', es: 'Opciones avanzadas' }), {
@@ -316,6 +315,7 @@ async function webToCliPinLink(activeBrowser: PwBrowser): Promise<void> {
   try {
     await page.goto(pageUrl('/send'), { waitUntil: 'domcontentloaded' });
     await page.locator('input[type="file"]').first().setInputFiles(source);
+    await page.locator('#send-mode-pin').click();
     await page
       .getByRole('button', {
         name: t({

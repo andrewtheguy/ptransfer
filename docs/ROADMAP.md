@@ -2,25 +2,6 @@
 
 ## Planned Features
 
-### Code Exchange becomes the default
-
-Now that the Nostr relay fallback (see `docs/NOSTR_FILE_RELAY.md`) removes
-many direct-connection dead ends, Code Exchange may be practical as the
-initial mode while keeping its fully hand-carried signaling path:
-
-- Flip the Transfer mode default: Code Exchange is selected on the send tab out
-  of the box. The receive tab no longer has a mode selector — it infers the
-  mode from what the receiver pastes or scans — so there is nothing to flip
-  there.
-- **PIN Exchange becomes the accessibility path** — the choice for people who
-  cannot copy/paste or scan (in-app browsers with a blocked clipboard, no
-  camera, screen-reader or motor-accessibility constraints, device pairs where
-  moving a QR is impractical). It stays fully supported and one click away. The
-  UI copy already offers it in those terms.
-- Documentation reversal: `README.md` and `docs/ARCHITECTURE.md` currently
-  describe Nostr signaling as the default; both need rewriting, plus a version
-  bump for the behavior change.
-
 ### More Efficient Use of the Relay Cache in Code Exchange
 Make Code Exchange lean harder on the IndexedDB relay cache
 (`src/lib/nostr-file/relay-pool.ts`) so that relays already proven in a
@@ -141,16 +122,15 @@ behind a portability layer:
        run the same flows.
      - The send side mirrors the tab's send tab: a path picker that marks
        files and folders, then the tab's three modes in the tab's order —
-       PIN Exchange, Code Exchange, Tor Onion Service — with the cursor where
-       the tab's own is, on PIN Exchange, and the tab's two advanced options
-       behind them (what `--anonymous` turns on, and the Tor bridge). The receive side mirrors the
+       Code Exchange (selected), PIN Exchange, Tor Onion Service — with the
+       same advanced options for anonymous transfers and the Tor bridge.
+       The receive side mirrors the
        tab's receive screen: one field, and the mode read off what is pasted
        with the tab's own `classifyReceiveText`, with the same Tor bridge
        behind it, and then the folder picker — always asked, and asked once
        the code is in, since until then there is nothing to save. The folder
        is checked where it is chosen, as `--out` is before the bootstrap.
-     - The cursor opens on PIN Exchange, as the tab does, and its PIN is the
-       one thing the screens are worth most to: it rotates in place rather
+     - In PIN Exchange the PIN rotates in place rather
        than being printed again, and `r` mints a fresh one — the tab's
        "Generate a new PIN" button. A QR chunk is the one input with no answer
        here, since a terminal has no camera to have scanned one with.

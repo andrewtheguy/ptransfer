@@ -19,7 +19,7 @@ import { theme } from './theme';
  * order and with the same names, so that what a person learns in one place
  * holds in the other.
  *
- * The cursor opens on PIN Exchange, as the tab does. The two advanced options
+ * The cursor opens on Code Exchange, as the tab does. The two advanced options
  * the tab offers behind these modes are rows under the menu, each carrying
  * the key that changes it and a line saying what it does: what `--anonymous`
  * turns on — the whole handshake through Tor for a PIN, the fallback alone
@@ -83,20 +83,20 @@ export interface SendChoice {
 function modeOptions(): SelectOption[] {
   return [
     {
-      name: t({ en: 'PIN Exchange', es: 'Intercambio por PIN' }),
-      description: t({
-        en: 'Read out a short PIN, then compare a confirmation code',
-        es: 'Dicta un PIN corto y luego compara un código de confirmación',
-      }),
-      value: 'pin',
-    },
-    {
       name: t({ en: 'Code Exchange', es: 'Intercambio por código' }),
       description: t({
-        en: 'Carry a code, then a direct connection or a relay fallback',
-        es: 'Pasa un código; luego conexión directa o respaldo por relays',
+        en: 'Recommended — copy your code and paste the reply',
+        es: 'Recomendado — copia tu código y pega la respuesta',
       }),
       value: 'code',
+    },
+    {
+      name: t({ en: 'PIN Exchange', es: 'Intercambio por PIN' }),
+      description: t({
+        en: 'Can’t copy and paste both ways? Read out a PIN instead',
+        es: 'Si no puedes copiar y pegar en ambos sentidos, dicta un PIN',
+      }),
+      value: 'pin',
     },
     {
       name: t({ en: 'Tor Onion Service', es: 'Servicio onion de Tor' }),
@@ -120,7 +120,7 @@ export function SendMode({
 }) {
   const [opened, setOpened] = useState<Selection | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [mode, setMode] = useState<SendMode>('pin');
+  const [mode, setMode] = useState<SendMode>('code');
   const [refusal, setRefusal] = useState<string | null>(null);
   // What the two keys set, read back when a transfer starts. A key and the
   // Enter that starts the transfer can arrive in one terminal read, and state
@@ -135,7 +135,7 @@ export function SendMode({
   // The highlighted row, for the same reason: an arrow key and the key after
   // it can arrive in one terminal read, and `mode` would still be the row the
   // person has already moved off.
-  const highlighted = useRef<SendMode>('pin');
+  const highlighted = useRef<SendMode>('code');
 
   const change = (next: Partial<typeof settings.current>) => {
     settings.current = { ...settings.current, ...next };

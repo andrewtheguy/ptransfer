@@ -64,20 +64,20 @@ constraints above.
 > clearnet Nostr file relay by [NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md).
 > This document is the design rationale for all of it.
 
-By default, Nostr is used for signaling. Code Exchange and the Tor onion transport are available as alternatives under the Transfer mode selector on the send page. The receive page has no selector: it infers the mode from what the receiver pastes or scans. Both sender and receiver still use the same method.
+The send tab and terminal menu select **Code Exchange** by default. The sender shares an offer and the receiver returns an answer by QR or copy and paste. If the devices cannot exchange codes both ways, **PIN Exchange** adds a PIN-authenticated handshake over Nostr. Relays carry the encrypted offer and answer, then the same Code Exchange session handles the file and any fallback. The receive page infers the mode from what the receiver types, pastes or scans.
 
 The table below compares the two WebRTC-based modes. The third — **Tor Onion Service** — is not a signaling method at all: there is no peer-to-peer signaling or WebRTC connection between the devices, because the sending tab publishes a v3 onion service and the file travels inside the Tor circuit. It is specified in [TOR_TRANSPORT.md](TOR_TRANSPORT.md) and implemented here as described in [TOR_BROWSER.md](TOR_BROWSER.md); it shares only this document's crypto primitives and the transfer layer below.
 
-| Feature | Nostr / PIN Exchange (Default) | Code Exchange (Hand-Carried Offer) |
-|---------|-----------------|---------------------------------------|
-| Signaling path | Decentralized relays: the PAKE handshake, then the offer and answer sealed over it | Offer and answer both by QR/copy-paste; the sender scans or pastes the answer |
-| ICE servers | STUN only (Google + Cloudflare); no TURN | STUN only (same WebRTC config); no TURN |
-| File transport | Direct WebRTC first; automatic selected fallback up to 100 MiB when available: Nostr storage relays ordinarily, or Tor with anonymous signaling | Direct WebRTC first; automatic selected fallback up to 100 MiB when available: Nostr storage relays ordinarily, or Tor with the anonymous option |
-| Privacy | Public rendezvous routing record; handshake and carried codes sealed after PAKE. Optional anonymous signaling hides both devices' IP addresses from the Nostr relays and keeps its fallback inside Tor, but never hides them from a direct WebRTC peer | Offer and answer are only obfuscated and must be delivered authentically; both fallbacks encrypt the file, and the anonymous fallback keeps its control and file paths inside Tor |
-| Complexity | More complex | Hand-carried code (QR or copy/paste) |
-| Internet Required | Yes | No for ordinary Code Exchange on the same local network; yes with the anonymous option |
-| Network Requirement | Internet access to common signaling relays plus a direct ICE route | Same local network without internet; with internet, either a direct ICE route or the selected usable fallback |
-| Recommended For | Remote transfers, or when carrying a long code is impractical | Offline/local transfers, or keeping the offer off signaling relays |
+| Feature | Code Exchange (default) | PIN Exchange (Nostr) |
+|---------|---------------------------------------|-----------------|
+| Signaling path | Offer and answer both by QR/copy-paste; the sender scans or pastes the answer | Decentralized relays: the PAKE handshake, then the offer and answer sealed over it |
+| ICE servers | STUN only (Google + Cloudflare); no TURN | STUN only (Google + Cloudflare); no TURN |
+| File transport | Direct WebRTC first; automatic selected fallback up to 100 MiB when available: Nostr storage relays ordinarily, or Tor with the anonymous option | Direct WebRTC first; automatic selected fallback up to 100 MiB when available: Nostr storage relays ordinarily, or Tor with anonymous signaling |
+| Privacy | Offer and answer are only obfuscated and must be delivered authentically; both fallbacks encrypt the file, and the anonymous fallback keeps its control and file paths inside Tor | Public rendezvous routing record; handshake and carried codes sealed after PAKE. Optional anonymous signaling hides both devices' IP addresses from the Nostr relays and keeps its fallback inside Tor, but never hides them from a direct WebRTC peer |
+| Complexity | Hand-carried code (QR or copy/paste) | More complex |
+| Internet Required | No for ordinary Code Exchange on the same local network; yes with the anonymous option | Yes |
+| Network Requirement | Same local network without internet; with internet, either a direct ICE route or the selected usable fallback | Internet access to common signaling relays and either a direct route or a usable fallback |
+| Recommended For | Devices that can exchange codes both ways by QR or copy and paste | Devices where scanning and copy and paste are impractical |
 
 Code Exchange carries one advanced option of its own, **Anonymous signaling and
 relay** (experimental), which moves its fallback into Tor: the control channel onto
