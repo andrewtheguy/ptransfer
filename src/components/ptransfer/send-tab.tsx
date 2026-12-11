@@ -63,7 +63,7 @@ export function SendTab() {
   const navigate = useLocaleNavigate();
   const { setConfig } = useSend();
 
-  const [transferMode, setTransferMode] = useState<TransferMode>('pin');
+  const [transferMode, setTransferMode] = useState<TransferMode>('code');
   const [torBridge, setTorBridge] = useState<TorBridge>(DEFAULT_TOR_BRIDGE);
   const [anonymousSignaling, setAnonymousSignaling] = useState(false);
   const [anonymousRelay, setAnonymousRelay] = useState(false);
@@ -153,16 +153,16 @@ export function SendTab() {
   }, [selectedFiles]);
 
   const pinModeDescription = t({
-    en: "Carry a short 12-character PIN — the option when scanning a QR or moving a long code isn't practical: no camera, a blocked clipboard, or devices that aren't side by side. Relays carry the handshake and your PIN authenticates it, then they carry the connection code for you: the file goes over direct WebRTC, with the same automatic relay fallback as Code Exchange for an eligible file up to 100 MiB.",
-    es: 'Lleva un PIN corto de 12 caracteres: la opción cuando escanear un QR o mover un código largo no es práctico, ya sea porque no hay cámara, el portapapeles está bloqueado o los dispositivos no están uno al lado del otro. Los relays llevan la negociación y tu PIN la autentica; después llevan el código de conexión por ti: el archivo va por WebRTC directo, con el mismo respaldo automático por relays que el Intercambio por código para un archivo apto de hasta 100 MiB.',
+    en: 'If you can’t scan or copy and paste codes both ways, read out a short PIN and enter the recipient’s confirmation code. Both devices need internet so relays can carry the encrypted codes for you. The file transfers just as it does with Code Exchange.',
+    es: 'Si no puedes escanear o copiar y pegar códigos en ambos sentidos, dicta un PIN corto e introduce el código de confirmación del receptor. Ambos dispositivos necesitan internet para que los relays transmitan los códigos cifrados por ti. El archivo se transfiere igual que en el Intercambio por código.',
   });
   const pinModeHowItWorksDescription = t({
     en: "The handshake travels through relays and is authenticated by a SPAKE2 exchange driven by your PIN. Once you type the receiver's confirmation code, it carries a Code Exchange offer and answer sealed under that exchange, so if direct WebRTC fails, an eligible encrypted file up to 100 MiB can use the same automatic Nostr relay fallback. Relays can see routing metadata, but they receive neither plaintext file contents nor the content key. Needs internet on both sides.",
     es: 'La negociación viaja por relays y se autentica con un intercambio SPAKE2 basado en tu PIN. Cuando escribes el código de confirmación del receptor, lleva una oferta y una respuesta del Intercambio por código selladas bajo ese intercambio, así que si falla el WebRTC directo, un archivo cifrado apto de hasta 100 MiB puede usar el mismo respaldo automático por relays de Nostr. Los relays pueden ver metadatos de enrutamiento, pero no reciben ni el contenido del archivo en claro ni la clave del contenido. Requiere internet en ambos lados.',
   });
   const codeModeDescription = t({
-    en: "Carry the full code, by QR or copy/paste, and bring the receiver's reply back the same way. Nothing about the handshake touches a relay. If the direct connection fails, an eligible encrypted file up to 100 MiB can use the automatic Nostr relay fallback.",
-    es: 'Lleva el código completo, por QR o copiando y pegando, y trae la respuesta del receptor de la misma forma. Ninguna parte de la negociación pasa por un relay. Si falla la conexión directa, un archivo cifrado apto de hasta 100 MiB puede usar el respaldo automático por relays de Nostr.',
+    en: 'Share your code and get the recipient’s reply by scanning QR codes or copying and pasting. No relay handles the codes. If a direct connection fails, Nostr relays can carry eligible encrypted files up to 100 MiB.',
+    es: 'Comparte tu código y recibe la respuesta escaneando códigos QR o copiando y pegando. Ningún relay interviene en el intercambio de códigos. Si falla la conexión directa, los relays de Nostr pueden transportar archivos cifrados aptos de hasta 100 MiB.',
   });
   const torModeDescription = t({
     en: 'Carry a `.onion` address and a one-time password. Your browser tab publishes a Tor hidden service and the file travels inside Tor — no pTransfer relay and no direct connection between the two networks. Tor infrastructure sees only its slice of transport metadata, not file plaintext or the content key; the descriptor remains retrievable by anyone holding the address until it expires. Slower, capped at 100 MiB, and best kept small — a circuit is slow and there is no resume.',
@@ -475,26 +475,6 @@ export function SendTab() {
           className="gap-2"
         >
           <label
-            htmlFor="send-mode-pin"
-            className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors ${
-              transferMode === 'pin'
-                ? 'border-primary bg-primary/5'
-                : 'border-border hover:bg-muted/60'
-            }`}
-          >
-            <RadioGroupItem id="send-mode-pin" value="pin" className="mt-0.5" />
-            <div className="space-y-1">
-              <span className="flex items-center gap-2 text-sm font-medium">
-                <KeyRound className="h-4 w-4" />
-                {t({ en: 'PIN Exchange', es: 'Intercambio por PIN' })}
-              </span>
-              <p className="text-xs text-muted-foreground">
-                {pinModeDescription}
-              </p>
-            </div>
-          </label>
-
-          <label
             htmlFor="send-mode-code"
             className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors ${
               transferMode === 'code'
@@ -510,10 +490,33 @@ export function SendTab() {
             <div className="space-y-1">
               <span className="flex items-center gap-2 text-sm font-medium">
                 <ArrowLeftRight className="h-4 w-4" />
-                {t({ en: 'Code Exchange', es: 'Intercambio por código' })}
+                {t({
+                  en: 'Code Exchange (recommended)',
+                  es: 'Intercambio por código (recomendado)',
+                })}
               </span>
               <p className="text-xs text-muted-foreground">
                 {codeModeDescription}
+              </p>
+            </div>
+          </label>
+
+          <label
+            htmlFor="send-mode-pin"
+            className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors ${
+              transferMode === 'pin'
+                ? 'border-primary bg-primary/5'
+                : 'border-border hover:bg-muted/60'
+            }`}
+          >
+            <RadioGroupItem id="send-mode-pin" value="pin" className="mt-0.5" />
+            <div className="space-y-1">
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <KeyRound className="h-4 w-4" />
+                {t({ en: 'PIN Exchange', es: 'Intercambio por PIN' })}
+              </span>
+              <p className="text-xs text-muted-foreground">
+                {pinModeDescription}
               </p>
             </div>
           </label>

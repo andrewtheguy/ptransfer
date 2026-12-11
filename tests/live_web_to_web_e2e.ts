@@ -172,6 +172,7 @@ async function webToWeb(
       .locator('input[type="file"]')
       .first()
       .setInputFiles(source);
+    await senderPage.locator('#send-mode-pin').click();
     await senderPage
       .getByRole('button', {
         name: t({

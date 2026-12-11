@@ -338,54 +338,6 @@ export function AboutContent() {
         </div>
         <div className="mt-10 grid gap-6">
           <div className="grid gap-5 rounded-2xl border bg-card p-6 shadow-sm sm:grid-cols-[200px_1fr] sm:items-start sm:gap-7">
-            <PinModeIllustration className="mx-auto w-full max-w-[200px] sm:mx-0" />
-            <div>
-              <p className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                <KeyRound className="h-5 w-5 text-primary" />
-                {t({ en: 'PIN Exchange', es: 'Intercambio por PIN' })}
-              </p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {t({
-                  en: 'PIN Exchange uses an end-to-end encrypted direct WebRTC transfer. Instead of you carrying the whole connection code, the app carries it for you through third-party Nostr relays, sealed under a SPAKE2 exchange driven by the PIN you share — so it reaches the same direct connection and the same fallbacks as Code Exchange.',
-                  es: 'Intercambio por PIN usa una transferencia WebRTC directa cifrada de extremo a extremo. En lugar de que tú pases el código de conexión completo, la aplicación lo lleva por ti a través de relays de Nostr de terceros, sellado con un intercambio SPAKE2 basado en el PIN que compartes; así llega a la misma conexión directa y a los mismos respaldos que Intercambio por código.',
-                })}
-              </p>
-              <ul className="mt-3 list-inside list-disc space-y-1 text-sm text-muted-foreground">
-                <li>
-                  {t({
-                    en: 'Best when carrying a long code is impractical — no camera, a blocked clipboard, or devices that are not side by side. A short PIN is all you have to move.',
-                    es: 'Ideal cuando pasar un código largo no es práctico: sin cámara, con el portapapeles bloqueado o con dispositivos que no están uno al lado del otro. Solo tienes que pasar un PIN corto.',
-                  })}
-                </li>
-                <li>
-                  {t({
-                    en: 'PIN is shared out-of-band (chat, voice, etc.), then receiver enters it to find and authenticate the sender — the actual decryption key comes from a password-authenticated key exchange (SPAKE2) with fresh ephemeral keys on both devices, so the PIN alone unlocks nothing after the fact.',
-                    es: 'El PIN se comparte por otro canal (chat, voz, etc.) y el receptor lo introduce para encontrar y autenticar al emisor. La clave de descifrado real sale de un intercambio de claves autenticado por contraseña (SPAKE2) con claves efímeras nuevas en ambos dispositivos, así que el PIN por sí solo no desbloquea nada a posteriori.',
-                  })}
-                </li>
-                <li>
-                  {t({
-                    en: 'Relay servers coordinate signaling only; they do not get plaintext file contents or your decryption key.',
-                    es: 'Los servidores relay solo coordinan la señalización; no reciben el contenido de los archivos en claro ni tu clave de descifrado.',
-                  })}
-                </li>
-                <li>
-                  {t({
-                    en: "The experimental Anonymous signaling option, which the sender turns on and the recipient's page detects from the longer PIN, routes both devices' relay connections through Tor to relays run as onion services. It is slower and less reliable, and it does not anonymize the direct WebRTC connection or STUN; if no direct connection forms, the file goes through Tor rather than public relays.",
-                    es: 'La opción experimental de señalización anónima, que activa el emisor y que la página del receptor detecta por el PIN más largo, envía las conexiones de ambos dispositivos con los relays a través de Tor, hacia relays que funcionan como servicios onion. Es más lenta y menos fiable, y no anonimiza la conexión WebRTC directa ni STUN; si no se logra una conexión directa, el archivo pasa por Tor en lugar de por relays públicos.',
-                  })}
-                </li>
-                <li>
-                  {t({
-                    en: "File data goes directly peer-to-peer over WebRTC whenever a direct route exists. PIN Exchange's signaling relays never carry file contents; only a failed direct connection hands an eligible file to Code Exchange's fallback.",
-                    es: 'Los datos del archivo van directamente de un dispositivo a otro por WebRTC siempre que exista una ruta directa. Los relays de señalización de Intercambio por PIN nunca llevan el contenido de los archivos; solo si falla la conexión directa, un archivo admitido pasa al respaldo de Intercambio por código.',
-                  })}
-                </li>
-              </ul>
-              <SpecList items={PIN_DETAILS} />
-            </div>
-          </div>
-          <div className="grid gap-5 rounded-2xl border bg-card p-6 shadow-sm sm:grid-cols-[200px_1fr] sm:items-start sm:gap-7">
             <CodeModeIllustration className="mx-auto w-full max-w-[200px] sm:mx-0" />
             <div>
               <p className="flex items-center gap-2 text-lg font-semibold text-foreground">
@@ -431,6 +383,54 @@ export function AboutContent() {
                 </li>
               </ul>
               <SpecList items={QR_DETAILS} />
+            </div>
+          </div>
+          <div className="grid gap-5 rounded-2xl border bg-card p-6 shadow-sm sm:grid-cols-[200px_1fr] sm:items-start sm:gap-7">
+            <PinModeIllustration className="mx-auto w-full max-w-[200px] sm:mx-0" />
+            <div>
+              <p className="flex items-center gap-2 text-lg font-semibold text-foreground">
+                <KeyRound className="h-5 w-5 text-primary" />
+                {t({ en: 'PIN Exchange', es: 'Intercambio por PIN' })}
+              </p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {t({
+                  en: 'PIN Exchange uses an end-to-end encrypted direct WebRTC transfer. Instead of you carrying the whole connection code, the app carries it for you through third-party Nostr relays, sealed under a SPAKE2 exchange driven by the PIN you share — so it reaches the same direct connection and the same fallbacks as Code Exchange.',
+                  es: 'Intercambio por PIN usa una transferencia WebRTC directa cifrada de extremo a extremo. En lugar de que tú pases el código de conexión completo, la aplicación lo lleva por ti a través de relays de Nostr de terceros, sellado con un intercambio SPAKE2 basado en el PIN que compartes; así llega a la misma conexión directa y a los mismos respaldos que Intercambio por código.',
+                })}
+              </p>
+              <ul className="mt-3 list-inside list-disc space-y-1 text-sm text-muted-foreground">
+                <li>
+                  {t({
+                    en: 'If scanning or copying and pasting a full connection code is impractical, the sender can share a short PIN. The receiver must then give the sender an 8-character confirmation code. The file transfer starts only after the sender enters it correctly.',
+                    es: 'Si no resulta práctico escanear o copiar y pegar el código de conexión completo, el emisor puede compartir un PIN corto. El receptor debe darle al emisor un código de confirmación de 8 caracteres. La transferencia del archivo solo comienza cuando el emisor lo introduce correctamente.',
+                  })}
+                </li>
+                <li>
+                  {t({
+                    en: 'PIN is shared out-of-band (chat, voice, etc.), then receiver enters it to find and authenticate the sender — the actual decryption key comes from a password-authenticated key exchange (SPAKE2) with fresh ephemeral keys on both devices, so the PIN alone unlocks nothing after the fact.',
+                    es: 'El PIN se comparte por otro canal (chat, voz, etc.) y el receptor lo introduce para encontrar y autenticar al emisor. La clave de descifrado real sale de un intercambio de claves autenticado por contraseña (SPAKE2) con claves efímeras nuevas en ambos dispositivos, así que el PIN por sí solo no desbloquea nada a posteriori.',
+                  })}
+                </li>
+                <li>
+                  {t({
+                    en: 'Relay servers coordinate signaling only; they do not get plaintext file contents or your decryption key.',
+                    es: 'Los servidores relay solo coordinan la señalización; no reciben el contenido de los archivos en claro ni tu clave de descifrado.',
+                  })}
+                </li>
+                <li>
+                  {t({
+                    en: "The experimental Anonymous signaling option, which the sender turns on and the recipient's page detects from the longer PIN, routes both devices' relay connections through Tor to relays run as onion services. It is slower and less reliable, and it does not anonymize the direct WebRTC connection or STUN; if no direct connection forms, the file goes through Tor rather than public relays.",
+                    es: 'La opción experimental de señalización anónima, que activa el emisor y que la página del receptor detecta por el PIN más largo, envía las conexiones de ambos dispositivos con los relays a través de Tor, hacia relays que funcionan como servicios onion. Es más lenta y menos fiable, y no anonimiza la conexión WebRTC directa ni STUN; si no se logra una conexión directa, el archivo pasa por Tor en lugar de por relays públicos.',
+                  })}
+                </li>
+                <li>
+                  {t({
+                    en: "File data goes directly peer-to-peer over WebRTC whenever a direct route exists. PIN Exchange's signaling relays never carry file contents; only a failed direct connection hands an eligible file to Code Exchange's fallback.",
+                    es: 'Los datos del archivo van directamente de un dispositivo a otro por WebRTC siempre que exista una ruta directa. Los relays de señalización de Intercambio por PIN nunca llevan el contenido de los archivos; solo si falla la conexión directa, un archivo admitido pasa al respaldo de Intercambio por código.',
+                  })}
+                </li>
+              </ul>
+              <SpecList items={PIN_DETAILS} />
             </div>
           </div>
           <div className="grid gap-5 rounded-2xl border bg-card p-6 shadow-sm sm:grid-cols-[200px_1fr] sm:items-start sm:gap-7">

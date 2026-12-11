@@ -58,6 +58,58 @@ const inlineCodeClass =
 
 const MODES: ModeExample[] = [
   {
+    value: 'code',
+    label: { en: 'Code Exchange', es: 'Intercambio por código' },
+    pasted: { en: 'the sender’s code', es: 'el código del emisor' },
+    sender: [
+      {
+        command: 'ptransfer send --code ./photos ./notes.txt',
+        comment: {
+          en: 'prints a code for the receiver, then asks for their response; several files or a folder go as one ZIP',
+          es: 'muestra un código para el receptor y luego pide su respuesta; varios archivos o una carpeta se envían como un solo ZIP',
+        },
+      },
+      {
+        command: 'ptransfer send --code --anonymous ./report.pdf',
+        comment: {
+          en: 'falls back through Tor instead of public Nostr relays',
+          es: 'usa Tor como respaldo en lugar de los relays públicos de Nostr',
+        },
+      },
+    ],
+    receiver: [
+      {
+        command: 'ptransfer receive --code --out ~/Downloads',
+        comment: {
+          en: 'asks for the sender’s code, prints a response to hand back, and saves into ~/Downloads',
+          es: 'pide el código del emisor, muestra una respuesta para devolvérsela y guarda en ~/Downloads',
+        },
+      },
+    ],
+    withBrowser: {
+      en: (
+        <>
+          Codes travel as text: exactly what{' '}
+          <span className="font-medium text-foreground">Copy Data</span> gives
+          you on this site and what its{' '}
+          <span className="font-medium text-foreground">Paste</span> tab takes.
+          A terminal has no camera and draws no QR grid, so carry the code by
+          copy and paste.
+        </>
+      ),
+      es: (
+        <>
+          Los códigos viajan como texto: exactamente lo que te da{' '}
+          <span className="font-medium text-foreground">Copiar datos</span> en
+          este sitio y lo que acepta su pestaña{' '}
+          <span className="font-medium text-foreground">Pegar</span>. Una
+          terminal no tiene cámara ni dibuja códigos QR, así que pasa el código
+          copiando y pegando.
+        </>
+      ),
+    },
+  },
+  {
     value: 'pin',
     label: { en: 'PIN Exchange', es: 'Intercambio por PIN' },
     pasted: { en: 'the PIN', es: 'el PIN' },
@@ -120,58 +172,6 @@ const MODES: ModeExample[] = [
     },
   },
   {
-    value: 'code',
-    label: { en: 'Code Exchange', es: 'Intercambio por código' },
-    pasted: { en: 'the sender’s code', es: 'el código del emisor' },
-    sender: [
-      {
-        command: 'ptransfer send --code ./photos ./notes.txt',
-        comment: {
-          en: 'prints a code for the receiver, then asks for their response; several files or a folder go as one ZIP',
-          es: 'muestra un código para el receptor y luego pide su respuesta; varios archivos o una carpeta se envían como un solo ZIP',
-        },
-      },
-      {
-        command: 'ptransfer send --code --anonymous ./report.pdf',
-        comment: {
-          en: 'falls back through Tor instead of public Nostr relays',
-          es: 'usa Tor como respaldo en lugar de los relays públicos de Nostr',
-        },
-      },
-    ],
-    receiver: [
-      {
-        command: 'ptransfer receive --code --out ~/Downloads',
-        comment: {
-          en: 'asks for the sender’s code, prints a response to hand back, and saves into ~/Downloads',
-          es: 'pide el código del emisor, muestra una respuesta para devolvérsela y guarda en ~/Downloads',
-        },
-      },
-    ],
-    withBrowser: {
-      en: (
-        <>
-          Codes travel as text: exactly what{' '}
-          <span className="font-medium text-foreground">Copy Data</span> gives
-          you on this site and what its{' '}
-          <span className="font-medium text-foreground">Paste</span> tab takes.
-          A terminal has no camera and draws no QR grid, so carry the code by
-          copy and paste.
-        </>
-      ),
-      es: (
-        <>
-          Los códigos viajan como texto: exactamente lo que te da{' '}
-          <span className="font-medium text-foreground">Copiar datos</span> en
-          este sitio y lo que acepta su pestaña{' '}
-          <span className="font-medium text-foreground">Pegar</span>. Una
-          terminal no tiene cámara ni dibuja códigos QR, así que pasa el código
-          copiando y pegando.
-        </>
-      ),
-    },
-  },
-  {
     value: 'tor',
     label: { en: 'Tor Onion Service', es: 'Servicio onion de Tor' },
     pasted: { en: 'the .onion address', es: 'la dirección .onion' },
@@ -219,19 +219,19 @@ const TUI_SEND_OPTIONS: {
   description: Localized;
 }[] = [
   {
-    value: 'pin',
-    name: { en: 'PIN Exchange', es: 'Intercambio por PIN' },
-    description: {
-      en: 'Read out a short PIN, then compare a confirmation code',
-      es: 'Dicta un PIN corto y luego compara un código de confirmación',
-    },
-  },
-  {
     value: 'code',
     name: { en: 'Code Exchange', es: 'Intercambio por código' },
     description: {
-      en: 'Carry a code, then a direct connection or a relay fallback',
-      es: 'Pasa un código y luego conexión directa o respaldo por relays',
+      en: 'Recommended — copy your code and paste the reply',
+      es: 'Recomendado — copia tu código y pega la respuesta',
+    },
+  },
+  {
+    value: 'pin',
+    name: { en: 'PIN Exchange', es: 'Intercambio por PIN' },
+    description: {
+      en: 'Can’t copy and paste both ways? Read out a PIN instead',
+      es: 'Si no puedes copiar y pegar en ambos sentidos, dicta un PIN',
     },
   },
   {
@@ -498,16 +498,18 @@ export function CliPage() {
             <TerminalCommand>ptransfer</TerminalCommand>
             <TerminalComment>
               {t({
-                en: 'opens the terminal UI: pick files and folders, choose PIN, Code or Tor, or paste what a sender gave you',
-                es: 'abre la interfaz de terminal: elige archivos y carpetas, escoge PIN, código o Tor, o pega lo que te dio el emisor',
+                en: 'opens the terminal UI: pick files and folders, choose Code, PIN or Tor, or paste what a sender gave you',
+                es: 'abre la interfaz de terminal: elige archivos y carpetas, escoge código, PIN o Tor, o pega lo que te dio el emisor',
               })}
             </TerminalComment>
             <TerminalGap />
             <TerminalComment>
               {t({ en: 'or, from a script:', es: 'o, desde un script:' })}
             </TerminalComment>
-            <TerminalCommand>ptransfer send --pin ./report.pdf</TerminalCommand>
-            <TerminalCommand>ptransfer receive --pin</TerminalCommand>
+            <TerminalCommand>
+              ptransfer send --code ./report.pdf
+            </TerminalCommand>
+            <TerminalCommand>ptransfer receive --code</TerminalCommand>
           </TerminalWindow>
         </div>
       </SectionContainer>
@@ -566,7 +568,7 @@ export function CliPage() {
           </span>
         </div>
 
-        <Tabs defaultValue="pin" className="mx-auto mt-8 max-w-4xl">
+        <Tabs defaultValue="code" className="mx-auto mt-8 max-w-4xl">
           <TabsList className="grid h-auto w-full grid-cols-3">
             {MODES.map(({ value, label }) => (
               <TabsTrigger

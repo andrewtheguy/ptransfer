@@ -361,7 +361,7 @@ describe('the send mode screen', () => {
     expect(frame).toContain('Tor Onion Service');
   });
 
-  it('opens on PIN Exchange, as the tab does, and starts it', async () => {
+  it('opens on Code Exchange, as the tab does, and starts it', async () => {
     const root = await tree();
     const started: { mode: string; anonymous: boolean }[] = [];
     const screen = await draw(
@@ -373,6 +373,26 @@ describe('the send mode screen', () => {
         onCancel={() => {}}
       />,
     );
+    expect(screen.frame()).toContain('[ ] Anonymous signaling and relay');
+    screen.mockInput.pressEnter();
+    await screen.settle();
+    expect(started).toEqual([{ mode: 'code', anonymous: false }]);
+  });
+
+  it('starts PIN Exchange one row below Code Exchange', async () => {
+    const root = await tree();
+    const started: { mode: string; anonymous: boolean }[] = [];
+    const screen = await draw(
+      <SendMode
+        paths={[join(root, 'notes.txt')]}
+        onStart={(choice) =>
+          started.push({ mode: choice.mode, anonymous: choice.anonymous })
+        }
+        onCancel={() => {}}
+      />,
+    );
+    screen.mockInput.pressArrow('down');
+    await screen.settle();
     expect(screen.frame()).toContain('[ ] Anonymous signaling (experimental)');
     screen.mockInput.pressEnter();
     await screen.settle();
@@ -391,10 +411,6 @@ describe('the send mode screen', () => {
         onCancel={() => {}}
       />,
     );
-    // The cursor opens on PIN Exchange; Code Exchange is the one under it.
-    screen.mockInput.pressArrow('down');
-    await screen.settle();
-    expect(screen.frame()).toContain('[ ] Anonymous signaling and relay');
     screen.mockInput.pressKey('a');
     await screen.settle();
     expect(screen.frame()).toContain('[x] Anonymous signaling and relay');
@@ -1200,12 +1216,10 @@ describe('in Spanish', () => {
         onCancel={() => {}}
       />,
     );
-    screen.mockInput.pressArrow('down');
-    await screen.settle();
     const frame = screen.frame();
     expect(frame).toContain('Intercambio por PIN');
     expect(frame).toContain(
-      'Pasa un código; luego conexión directa o respaldo por relays',
+      'Recomendado — copia tu código y pega la respuesta',
     );
     expect(frame).toContain('Servicio onion de Tor');
     expect(frame).toContain(

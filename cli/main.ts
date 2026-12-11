@@ -32,7 +32,7 @@ With no command, at a terminal, ptransfer opens its terminal UI: pick what to
 send and how to carry it, or paste what a sender gave you.
 
 commands:
-  send       send files and folders, by PIN Exchange, Code Exchange, or a
+  send       send files and folders, by Code Exchange, PIN Exchange, or a
              Tor onion service
   receive    receive what a sender is sending
   tor-test   bootstrap Tor, publish an onion service, and connect back to it
@@ -53,8 +53,8 @@ Sin comando, en una terminal, ptransfer abre su interfaz de terminal: elige qué
 enviar y cómo llevarlo, o pega lo que te dio un emisor.
 
 comandos:
-  send       envía archivos y carpetas por Intercambio por PIN, Intercambio
-             por código o un servicio onion de Tor
+  send       envía archivos y carpetas por Intercambio por código,
+             Intercambio por PIN o un servicio onion de Tor
   receive    recibe lo que un emisor está enviando
   tor-test   inicia Tor, publica un servicio onion y vuelve a conectarse a él
 
