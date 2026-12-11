@@ -401,8 +401,8 @@ export function AboutContent() {
               <ul className="mt-3 list-inside list-disc space-y-1 text-sm text-muted-foreground">
                 <li>
                   {t({
-                    en: 'Best when carrying a long code is impractical — no camera, a blocked clipboard, or devices that are not side by side. A short PIN is all you have to move.',
-                    es: 'Ideal cuando pasar un código largo no es práctico: sin cámara, con el portapapeles bloqueado o con dispositivos que no están uno al lado del otro. Solo tienes que pasar un PIN corto.',
+                    en: 'If scanning or copying and pasting a full connection code is impractical, the sender can share a short PIN. The receiver must then give the sender an 8-character confirmation code. The file transfer starts only after the sender enters it correctly.',
+                    es: 'Si no resulta práctico escanear o copiar y pegar el código de conexión completo, el emisor puede compartir un PIN corto. El receptor debe darle al emisor un código de confirmación de 8 caracteres. La transferencia del archivo solo comienza cuando el emisor lo introduce correctamente.',
                   })}
                 </li>
                 <li>
