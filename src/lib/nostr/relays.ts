@@ -103,12 +103,12 @@ export function canonicalRelayPool(
 // `canonicalRelayPool` guarantees it at runtime either way.
 export const DEFAULT_RELAYS = canonicalRelayPool(
   [
-    'wss://relay.damus.io',
+    'wss://nostr.mom',
     'wss://nos.lol',
     'wss://relay.primal.net',
-    'wss://nostr.rocks',
-    'wss://relay.nostr.com',
-    'wss://nostr.oxtr.dev',
+    'wss://relay.nostr.net',
+    'wss://nostr-01.yakihonne.com',
+    'wss://relay.snort.social',
   ],
   'DEFAULT_RELAYS',
 );

@@ -281,12 +281,12 @@ allow. Its lifetime is bounded by a NIP-40 `expiration` tag instead.
 ### 4.2 Default relays
 
 ```
-wss://relay.damus.io
+wss://nostr.mom
 wss://nos.lol
 wss://relay.primal.net
-wss://nostr.rocks
-wss://relay.nostr.com
-wss://nostr.oxtr.dev
+wss://relay.nostr.net
+wss://nostr-01.yakihonne.com
+wss://relay.snort.social
 ```
 
 ### 4.3 Rendezvous event (sender → everyone)
