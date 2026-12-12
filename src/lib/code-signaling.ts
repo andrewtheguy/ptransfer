@@ -3,6 +3,7 @@ import { ANSWER_CONFIRMATION_BYTES } from './crypto/constants';
 import { normalizeRelayUrl } from './nostr/relays';
 import {
   CONTROL_RELAY_COUNT,
+  MAX_RELAY_URL_LENGTH,
   MIN_CONTROL_RELAYS,
 } from './nostr-file/constants';
 
@@ -102,7 +103,8 @@ export function normalizeOfferRelays(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length > OFFER_RELAY_COUNT) return null;
   const relays: string[] = [];
   for (const entry of value) {
-    if (typeof entry !== 'string' || entry.length >= 200) return null;
+    if (typeof entry !== 'string' || entry.length > MAX_RELAY_URL_LENGTH)
+      return null;
     const normalized = normalizeRelayUrl(entry);
     if (normalized === null || relays.includes(normalized)) return null;
     relays.push(normalized);

@@ -130,6 +130,7 @@ export async function sendByPin(options: PinSendOptions): Promise<number> {
 
   try {
     fallback = startSenderFallback({
+      fileSize: metadata.fileSize,
       host,
       isCancelled,
     });

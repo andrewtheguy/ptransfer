@@ -11,6 +11,7 @@ import {
   CONTROL_MESSAGE_MAX_BYTES,
   CONTROL_RELAY_MAX,
   EVENT_KIND_FILE_CHUNK,
+  MAX_RELAY_URL_LENGTH,
   NOSTR_FILE_AAD_PREFIX,
   PUBLISH_BACKOFF_BASE_MS,
   PUBLISH_MAX_RETRIES,
@@ -295,7 +296,8 @@ function parseRelayList(value: unknown, max: number): string[] | null {
   if (!Array.isArray(value) || value.length > max) return null;
   const relays: string[] = [];
   for (const relay of value) {
-    if (typeof relay !== 'string' || relay.length >= 200) return null;
+    if (typeof relay !== 'string' || relay.length > MAX_RELAY_URL_LENGTH)
+      return null;
     const normalized = normalizeRelayUrl(relay);
     if (normalized === null) return null;
     relays.push(normalized);

@@ -108,6 +108,7 @@ export async function sendByCode(options: CodeSendOptions): Promise<number> {
 
   try {
     const prepared = startSenderFallback({
+      fileSize: metadata.fileSize,
       host,
       isCancelled,
     });
@@ -156,8 +157,8 @@ export async function sendByCode(options: CodeSendOptions): Promise<number> {
     if (offer.fallback.kind === 'none') {
       say(
         t({
-          en: 'No relays could be proven for a fallback, so this transfer needs a direct connection.',
-          es: 'No se pudo comprobar ningún relay para el respaldo, así que esta transferencia necesita una conexión directa.',
+          en: 'This transfer needs a direct connection because relay fallback is unavailable.',
+          es: 'Esta transferencia necesita una conexión directa porque el respaldo por relays no está disponible.',
         }),
       );
     }

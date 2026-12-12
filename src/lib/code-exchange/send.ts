@@ -47,7 +47,11 @@ import { type PeerConnectionClass, WebRTCConnection } from '@/lib/webrtc';
 import { getWebRTCConfig } from '@/lib/webrtc-config';
 import { lingerAfterSend } from './hang-up';
 import type { ExchangeHost } from './host';
-import { chunkBytesEstimate, readSourceFully } from './relay-source';
+import {
+  chunkBytesEstimate,
+  fitsRelayLimit,
+  readSourceFully,
+} from './relay-source';
 
 /**
  * The sending half of a Code Exchange session, whichever way its two codes
@@ -167,6 +171,7 @@ export interface SenderFallback {
 }
 
 export function startSenderFallback(opts: {
+  fileSize: number;
   /** Where the fallback's relay cache lives. */
   host: ExchangeHost;
   isCancelled: () => boolean;
@@ -190,26 +195,27 @@ export function startSenderFallback(opts: {
     pool = null;
   };
 
-  // Robustness matches the storage transfer: the defaults are
-  // control-probed, and a defunct default is replaced by a
-  // full-size-proven discovered relay, not a weaker control-sized
-  // discovery. The person may have the code shown before that backfill
-  // finishes; the fallback then adds what it found behind the code. A
-  // failure or a set below the floor is not an error: the offer simply
-  // names no relays, and a failed direct connection then has no fallback.
-  const relayPool = createTransferPool();
-  pool = relayPool;
-  const storage = opts.host.relayStorage();
-  // A deferred backfill keeps reporting after the offer's relays settled;
-  // by then its progress is no longer the offer's.
-  let resolving = true;
-  const setPhase = (next: RelayResolvePhase) => {
-    if (!resolving) return;
-    phase = next;
-    resolveListener?.(next);
-  };
-  phase = 'probing_defaults';
   const settled = (async (): Promise<OfferFallback> => {
+    if (!fitsRelayLimit(opts.fileSize)) return { kind: 'none' };
+    // Robustness matches the storage transfer: the defaults are
+    // control-probed, and a defunct default is replaced by a
+    // full-size-proven discovered relay, not a weaker control-sized
+    // discovery. The person may have the code shown before that backfill
+    // finishes; the fallback then adds what it found behind the code. A
+    // failure or a set below the floor is not an error: the offer simply
+    // names no relays, and a failed direct connection then has no fallback.
+    const relayPool = createTransferPool();
+    pool = relayPool;
+    const storage = opts.host.relayStorage();
+    // A deferred backfill keeps reporting after the offer's relays settled;
+    // by then its progress is no longer the offer's.
+    let resolving = true;
+    const setPhase = (next: RelayResolvePhase) => {
+      if (!resolving) return;
+      phase = next;
+      resolveListener?.(next);
+    };
+    phase = 'probing_defaults';
     let selection: Awaited<ReturnType<typeof resolveTransferRelays>>;
     try {
       selection = await resolveTransferRelays(relayPool, storage, {
@@ -620,7 +626,7 @@ export async function completeSend(opts: CompleteSendOptions): Promise<void> {
   // through the fallback.
   let relaySession: RelaySession | null = null;
   let helloWatch: ReturnType<typeof watchForReceiverHello> | null = null;
-  if (named.kind === 'relay' && pool) {
+  if (named.kind === 'relay' && pool && fitsRelayLimit(metadata.fileSize)) {
     relaySession = await deriveRelaySession(sharedSecretKey, salt);
     if (isCancelled()) {
       wipeBufferSource(relaySession.keyBytes);
@@ -661,7 +667,7 @@ export async function completeSend(opts: CompleteSendOptions): Promise<void> {
       if (relaySession) wipeBufferSource(relaySession.keyBytes);
       throw error;
     }
-    if (content.estimatedSize > SLOW_TRANSPORT_MAX_BYTES) {
+    if (!fitsRelayLimit(content.estimatedSize)) {
       wipeBufferSource(relaySession.keyBytes);
       const limit = formatFileSize(SLOW_TRANSPORT_MAX_BYTES);
       throw new P2PConnectionError(

@@ -75,6 +75,8 @@ export const BACKGROUND_PROBE_SAVE_BATCH = 8;
 // the full-size HEALTH_CHECK_PROBE_BYTES probe (probing stops once the gap is
 // filled), not from a control-sized discovery.
 export const CONTROL_RELAY_COUNT = 6;
+// Offers and control messages both reject relay URLs of 200 characters or more.
+export const MAX_RELAY_URL_LENGTH = 199;
 // Fewer usable control relays than this and the offer goes out without
 // relays — no relay fallback.
 export const MIN_CONTROL_RELAYS = 2;

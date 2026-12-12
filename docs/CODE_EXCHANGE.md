@@ -60,13 +60,11 @@ The two devices swap two small pieces of connection data:
 Both can be transferred **either** as QR code(s) **or** as copied text — the other side
 can scan or paste, whichever is easier.
 
-An offer also names a few Nostr relays the sender proved while building it. They
-are not used for signaling: they become the encrypted control channel only if the direct
-connection fails, with separate discovered storage relays carrying the file pieces (the
-[relay fallback](#relay-fallback-no-direct-connection)). The sender checks its default
-relays in the background while the connection data is prepared, so that part costs no
-waiting; if some of them are down it looks for replacements first, and the offer code
-appears once it knows which relays to name.
+For files up to 100 MiB, the sender checks Nostr control relays while preparing
+the offer. The offer includes a relay list only if at least two pass verification.
+If too few pass, devices on the same LAN can still connect directly. The relays
+carry encrypted control messages for the [relay fallback](#relay-fallback-no-direct-connection).
+Separate storage relays carry the file pieces.
 
 > Because the relay fallback is keyed from the Code Exchange secret, treat the offer as
 > the secret for the whole transfer: anyone who obtains it before it expires can answer it
@@ -97,9 +95,10 @@ uses per-piece AES-GCM plus a whole-file SHA-256 check.
 
 1. Open the app and select your file(s)
 2. Under **Transfer mode**, select **Code Exchange**
-3. Click **Start Code Exchange**. If some default relays are
-   unreachable, the page says it is looking for others before the code appears — the
-   offer names the relays it verified for the fallback.
+3. Click **Start Code Exchange**. The sender may look for replacements if
+   default relays are unreachable. The code lists relays only if at least two
+   control relays pass verification. Otherwise, you can still exchange codes
+   and connect directly on a LAN.
 4. The sender's offer appears as **a grid of QR codes** (typically 2-4, labeled "1 of N"),
    with a **Copy Data** button beneath them
 5. Give the offer to the receiver by **either** method:
@@ -189,12 +188,10 @@ Key points:
 - **No new key to share.** Unlike the file itself, the decryption key is never carried in
   a code — both sides derive it from the same secret the offer/answer exchange already
   established. Whoever could authentically deliver the offer can already decrypt.
-- **What decides whether the fallback is available:** only whether the offer named proven
-  relays (it does whenever the sender could reach a few when the offer was built). The
-  file must also be at or below 100 MiB.
-- **When it still fails:** the offer named no relays (none were reachable when it was
-  built), the file is over 100 MiB, or too few storage relays work. Then the transfer
-  fails and the app suggests the offline-QR app for side-by-side devices.
+- **Relay eligibility** requires at least two verified control relays in the offer
+  and a file of at most 100 MiB. Delivery can still fail if too few storage relays
+  work or a generated ZIP exceeds the limit. If the transfer fails, the app
+  suggests the offline-QR app for side-by-side devices.
 - **Forcing it for a test:** the receiver's response page has an **Advanced options >
   Simulate no direct connection** button, offered only where the relay path could
   actually carry the file — the relay fallback is available and the file is at or

@@ -168,9 +168,6 @@ export function useCodeSend(): UseCodeSendReturn {
       sendingRef.current = true;
       cancelledRef.current = false;
       const isCancelled = () => cancelledRef.current;
-      // Decides both halves of the fallback at once, and nothing else: the
-      // exchange, the direct attempt and the code itself are the same either
-      // way. Read once here so no branch below can disagree with the offer.
 
       try {
         const described = describeSendSource(content);
@@ -183,6 +180,7 @@ export function useCodeSend(): UseCodeSendReturn {
 
         teardownFallback();
         const fallback = startSenderFallback({
+          fileSize: metadata.fileSize,
           host: BROWSER_EXCHANGE_HOST,
           isCancelled,
         });

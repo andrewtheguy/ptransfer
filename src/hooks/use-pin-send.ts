@@ -67,7 +67,7 @@ export function usePinSend(): UsePinSendReturn {
 
   const cancelledRef = useRef(false);
   const sendingRef = useRef(false);
-  // Distinguishes invocations; see the note where a run claims one.
+  // A cancelled run can still be settling after the next send starts.
   const runIdRef = useRef(0);
   const releaseRef = useRef<(() => void) | null>(null);
   // Set while a transfer is waiting for a receiver; null otherwise.
@@ -150,6 +150,7 @@ export function usePinSend(): UsePinSendReturn {
       if (abandoned()) return;
 
       fallback = startSenderFallback({
+        fileSize: metadata.fileSize,
         host: BROWSER_EXCHANGE_HOST,
         isCancelled: abandoned,
       });
@@ -256,7 +257,7 @@ export function usePinSend(): UsePinSendReturn {
             if (timeout) clearTimeout(timeout);
             cancelPoll = null;
             timeout = null;
-            confirmationCodeAcceptRef.current = null;
+            if (!superseded()) confirmationCodeAcceptRef.current = null;
           };
 
           timeout = setTimeout(() => {
@@ -291,8 +292,10 @@ export function usePinSend(): UsePinSendReturn {
           };
         });
       } finally {
-        expectedConfirmationCodeRef.current = null;
-        confirmationCodeAcceptRef.current = null;
+        if (!superseded()) {
+          expectedConfirmationCodeRef.current = null;
+          confirmationCodeAcceptRef.current = null;
+        }
       }
 
       if (abandoned()) return;

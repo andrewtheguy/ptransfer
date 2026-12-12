@@ -650,6 +650,22 @@ describe('resolveTransferRelays', () => {
     stats: createTransferStats('sender'),
   });
 
+  it('counts only relay URLs that fit in an offer, including replacements', async () => {
+    const valid = 'wss://relay.example/'.padEnd(199, 'a');
+    const tooLong = valid.padEnd(200, 'b');
+    const pool = createMockPool();
+    const storage = memoryStorage({
+      candidates: [tooLong, valid],
+      discoveredAt: Date.now(),
+      cursor: 0,
+    });
+    const selection = await resolveTransferRelays(pool, storage, {
+      ...opts(),
+      seeds: [SEED_RELAYS[0], 'wss://seed.example/'.padEnd(200, 'x')],
+    });
+    expect(selection.controlRelays).toEqual([SEED_RELAYS[0], valid]);
+  });
+
   it('fills failed default signaling relays from full-size-proven discoveries', async () => {
     const candidates = Array.from(
       { length: 20 },

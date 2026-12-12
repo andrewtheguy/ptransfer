@@ -35,6 +35,7 @@ import type { ReceivedContent } from '@/lib/types';
 import { WebRTCConnection } from '@/lib/webrtc';
 import { getWebRTCConfig } from '@/lib/webrtc-config';
 import type { ExchangeHost } from './host';
+import { fitsRelayLimit } from './relay-source';
 
 /**
  * The receiving half of a Code Exchange session, whichever way its two codes
@@ -198,8 +199,7 @@ export function sameTransferMetadata(
  * past the fallback's size cap it would refuse the file.
  */
 export function eligibleFallbackRelays(offer: AcceptedOffer): string[] | null {
-  return offer.fallbackRelays &&
-    offer.metadata.fileSize <= SLOW_TRANSPORT_MAX_BYTES
+  return offer.fallbackRelays && fitsRelayLimit(offer.metadata.fileSize)
     ? offer.fallbackRelays
     : null;
 }
@@ -213,7 +213,7 @@ export function unrelayableError(
   offer: AcceptedOffer,
   error: P2PConnectionError,
 ): P2PConnectionError {
-  if (offer.metadata.fileSize <= SLOW_TRANSPORT_MAX_BYTES) return error;
+  if (fitsRelayLimit(offer.metadata.fileSize)) return error;
   const limit = formatFileSize(SLOW_TRANSPORT_MAX_BYTES);
   return new P2PConnectionError(
     t({
@@ -617,7 +617,7 @@ export async function receiveOverFallback(
   opts: FallbackReceiveOptions,
 ): Promise<FallbackReceipt | 'switched' | null> {
   const { offer, keys, hold, switchedBack, isCancelled, report } = opts;
-  const relays = offer.fallbackRelays;
+  const relays = eligibleFallbackRelays(offer);
   if (!relays) {
     throw new Error(
       t({
