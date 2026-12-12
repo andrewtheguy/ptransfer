@@ -520,7 +520,13 @@ Uses Nostr protocol for decentralized signaling between sender and receiver.
   in, which is how a candidate is vetted before it becomes a default;
   `parseRelayInput` puts typed text through the same `normalizeRelayUrl` any
   relay list goes through and returns what it refused, with the reason, rather
-  than dropping it
+  than dropping it. The dedicated discovery relays (`NIP66_RELAYS`) get a check
+  of their own, `probeDiscoveryRelay`, because nothing above applies to them:
+  they are never written to. It asks one relay for the first page of NIP-66
+  relay-discovery events a transfer asks for and judges it by discovery's own
+  rule — events whose signature does not verify are dropped, a page cut short
+  counts for what arrived, and a page naming no relay outside the two hardcoded
+  pools fails, since that is what sends discovery back to the signaling relays
 
 ### Code Exchange Signaling (`src/lib/code-signaling.ts`)
 

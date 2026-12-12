@@ -1,11 +1,24 @@
-import { type Event, finalizeEvent } from 'nostr-tools';
+import {
+  type Event,
+  finalizeEvent,
+  validateEvent,
+  verifyEvent,
+} from 'nostr-tools';
 import { t } from '@/lib/i18n';
 import { wipeBufferSource } from '../crypto/memory';
 import { chunkAad, encodeChunkContent } from '../nostr-file/codec';
-import { CONTROL_PROBE_BYTES } from '../nostr-file/constants';
+import {
+  CONTROL_PROBE_BYTES,
+  DISCOVERY_CANDIDATE_LIMIT,
+  DISCOVERY_PAGE_MAX_WAIT_MS,
+} from '../nostr-file/constants';
 import { buildProbeEvent } from '../nostr-file/events';
+import {
+  KIND_RELAY_DISCOVERY,
+  parseRelayCandidates,
+} from '../nostr-file/relay-pool';
 import { generateEphemeralKeys } from './events';
-import { normalizeRelayUrl } from './relays';
+import { DEFAULT_RELAYS, NIP66_RELAYS, normalizeRelayUrl } from './relays';
 import { EVENT_KIND_DATA_TRANSFER, EVENT_KIND_RENDEZVOUS } from './types';
 
 /**
@@ -30,6 +43,7 @@ const HTTPS_FALLBACK_TIMEOUT_MS = 5000;
 
 const PIN_READ_BACK_SUB = 'pin-readback';
 const CODE_READ_BACK_SUB = 'code-readback';
+const DISCOVERY_SUB = 'discovery';
 
 export type RelayProbeStatus = 'ok' | 'failed' | 'skipped';
 
@@ -551,6 +565,245 @@ async function runSocketProbe(
   });
 }
 
+export interface DiscoveryProbeResult {
+  url: string;
+  connect: RelayProbeStep;
+  /** One page of NIP-66 relay discovery, judged the way a transfer judges it. */
+  discovery: RelayCheck;
+}
+
+/**
+ * Does this relay serve relay discovery?
+ *
+ * A discovery relay is asked for nothing a signaling relay is: it is never
+ * written to, and carries neither a handshake nor a chunk. A transfer only
+ * reads NIP-66 relay-discovery events from it, to learn which relays exist
+ * before it probes them. So the write-and-read-back suites say nothing about
+ * it, and this asks the one question that matters instead: the first page a
+ * transfer requests, counted for the relay URLs in it that a transfer could
+ * go on to probe.
+ *
+ * The verdict follows the rule discovery itself applies. Events are kept only
+ * if their signature verifies, as the transfer's pool keeps them; a page cut
+ * short still counts for what arrived, as it does there; and a page that
+ * names no relay outside the two hardcoded pools fails, because that is what
+ * sends discovery back to the signaling relays.
+ */
+export async function probeDiscoveryRelay(
+  url: string,
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+  queryWaitMs: number = DISCOVERY_PAGE_MAX_WAIT_MS,
+): Promise<DiscoveryProbeResult> {
+  const result = await runDiscoveryProbe(url, timeoutMs, queryWaitMs);
+  if (result.connect.status === 'failed') {
+    result.connect.detail = await describeConnectFailure(
+      url,
+      result.connect.detail,
+    );
+  }
+  return result;
+}
+
+async function runDiscoveryProbe(
+  url: string,
+  timeoutMs: number,
+  queryWaitMs: number,
+): Promise<DiscoveryProbeResult> {
+  return await new Promise((resolve) => {
+    const started = Date.now();
+    const connect: RelayProbeStep = {
+      label: t({ en: 'connect', es: 'conectar' }),
+      status: 'skipped',
+    };
+    const query: RelayProbeStep = {
+      label: t({
+        en: `query kind ${KIND_RELAY_DISCOVERY} (relay discovery)`,
+        es: `consultar kind ${KIND_RELAY_DISCOVERY} (descubrimiento de relays)`,
+      }),
+      status: 'skipped',
+    };
+    const candidates: RelayProbeStep = {
+      label: t({
+        en: 'find usable relay URLs',
+        es: 'encontrar URL de relays utilizables',
+      }),
+      status: 'skipped',
+    };
+    // The same exclusion discovery applies: neither hardcoded pool may end up
+    // carrying chunks, so a page naming only those relays is an empty one.
+    const excluded = new Set<string>([...NIP66_RELAYS, ...DEFAULT_RELAYS]);
+    const events: Event[] = [];
+    const eventCount = () =>
+      events.length === 1
+        ? t({ en: '1 event', es: '1 evento' })
+        : t({
+            en: `${events.length} events`,
+            es: `${events.length} eventos`,
+          });
+
+    let settled = false;
+    let opened = false;
+    let socket: WebSocket | null = null;
+    let timer: ReturnType<typeof setTimeout>;
+
+    /**
+     * The page ended without the relay saying it was complete. What arrived
+     * still counts, exactly as it does for a transfer; only a page with
+     * nothing in it failed.
+     */
+    const cutShort = (why: string) => {
+      if (query.status !== 'skipped') return;
+      query.status = events.length > 0 ? 'ok' : 'failed';
+      query.detail = events.length > 0 ? `${eventCount()} · ${why}` : why;
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        socket?.close();
+      } catch {
+        // A socket that never opened has nothing to close.
+      }
+      if (query.status === 'ok') {
+        const usable = parseRelayCandidates(events).filter(
+          (candidate) => !excluded.has(candidate),
+        ).length;
+        candidates.status = usable > 0 ? 'ok' : 'failed';
+        candidates.detail =
+          usable === 0
+            ? t({ en: 'none usable', es: 'ninguno utilizable' })
+            : usable === 1
+              ? t({ en: '1 relay', es: '1 relay' })
+              : t({ en: `${usable} relays`, es: `${usable} relays` });
+      } else {
+        // One problem reads as one problem: a page that never arrived has no
+        // relays to judge.
+        candidates.detail = opened
+          ? t({ en: 'the query failed', es: 'la consulta falló' })
+          : t({ en: 'not attempted', es: 'no se intentó' });
+        if (!opened && !query.detail) {
+          query.detail = t({ en: 'not attempted', es: 'no se intentó' });
+        }
+      }
+      const passed =
+        connect.status === 'ok' &&
+        query.status === 'ok' &&
+        candidates.status === 'ok';
+      resolve({
+        url,
+        connect,
+        discovery: {
+          label: t({
+            en: 'Relay discovery',
+            es: 'Descubrimiento de relays',
+          }),
+          passed,
+          rttMs: passed ? Date.now() - started : null,
+          steps: [query, candidates],
+        },
+      });
+    };
+
+    timer = setTimeout(() => {
+      connect.status = 'failed';
+      connect.detail = t({ en: 'timed out', es: 'tiempo agotado' });
+      finish();
+    }, timeoutMs);
+
+    try {
+      socket = new WebSocket(url);
+    } catch (error) {
+      connect.status = 'failed';
+      connect.detail =
+        error instanceof Error
+          ? error.message
+          : t({ en: 'refused', es: 'rechazado' });
+      finish();
+      return;
+    }
+
+    socket.onopen = () => {
+      opened = true;
+      connect.status = 'ok';
+      connect.detail = `${Date.now() - started}ms`;
+      // From here the budget is the page's, the one discovery gives it.
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        cutShort(t({ en: 'timed out', es: 'tiempo agotado' }));
+        finish();
+      }, queryWaitMs);
+      socket?.send(
+        JSON.stringify([
+          'REQ',
+          DISCOVERY_SUB,
+          { kinds: [KIND_RELAY_DISCOVERY], limit: DISCOVERY_CANDIDATE_LIMIT },
+        ]),
+      );
+    };
+
+    socket.onerror = () => {
+      if (connect.status === 'skipped') {
+        connect.status = 'failed';
+        connect.detail = 'connection failed';
+      }
+    };
+
+    socket.onclose = (event) => {
+      const reason = event.reason || `closed (code ${event.code})`;
+      if (opened) {
+        cutShort(reason);
+      } else {
+        connect.status = 'failed';
+        connect.detail = reason;
+      }
+      finish();
+    };
+
+    socket.onmessage = (message) => {
+      let frame: unknown;
+      try {
+        frame = JSON.parse(String(message.data));
+      } catch {
+        return;
+      }
+      if (!Array.isArray(frame)) return;
+      const [type, subscription] = frame as [string, unknown, ...unknown[]];
+      if (subscription !== DISCOVERY_SUB || query.status !== 'skipped') return;
+
+      if (type === 'EVENT') {
+        const event = frame[2] as Event;
+        // One page was asked for; anything past it is not an answer to this
+        // query. And an event a transfer's pool would drop — wrong kind, bad
+        // signature — is not one this relay can be credited with.
+        if (
+          events.length < DISCOVERY_CANDIDATE_LIMIT &&
+          typeof event === 'object' &&
+          event !== null &&
+          validateEvent(event) &&
+          event.kind === KIND_RELAY_DISCOVERY &&
+          verifyEvent(event)
+        ) {
+          events.push(event);
+        }
+      } else if (type === 'EOSE') {
+        query.status = 'ok';
+        query.detail = eventCount();
+        finish();
+      } else if (type === 'CLOSED') {
+        const reason = frame[2];
+        query.status = 'failed';
+        query.detail =
+          typeof reason === 'string' && reason
+            ? reason
+            : t({ en: 'subscription refused', es: 'suscripción rechazada' });
+        finish();
+      }
+    };
+  });
+}
+
 /** A relay URL typed or pasted by hand that could not be used. */
 export interface RejectedRelayInput {
   /** Exactly what was typed, so the person can see which entry it was. */
@@ -639,12 +892,28 @@ export async function probeSignalingRelays(
   urls: readonly string[],
   timeoutMs: number = PROBE_TIMEOUT_MS,
 ): Promise<RelayProbeResult[]> {
-  const canonical = [
+  return await Promise.all(
+    canonicalTargets(urls).map((url) => probeSignalingRelay(url, timeoutMs)),
+  );
+}
+
+/** The discovery pool's counterpart: every relay reported, in the order given. */
+export async function probeDiscoveryRelays(
+  urls: readonly string[],
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+  queryWaitMs: number = DISCOVERY_PAGE_MAX_WAIT_MS,
+): Promise<DiscoveryProbeResult[]> {
+  return await Promise.all(
+    canonicalTargets(urls).map((url) =>
+      probeDiscoveryRelay(url, timeoutMs, queryWaitMs),
+    ),
+  );
+}
+
+function canonicalTargets(urls: readonly string[]): string[] {
+  return [
     ...new Set(
       urls.map(normalizeRelayUrl).filter((url): url is string => url !== null),
     ),
   ];
-  return await Promise.all(
-    canonical.map((url) => probeSignalingRelay(url, timeoutMs)),
-  );
 }

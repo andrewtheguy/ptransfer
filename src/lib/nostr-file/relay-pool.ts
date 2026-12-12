@@ -27,7 +27,7 @@ import { buildProbeEvent } from './events';
 import type { NostrFilePool } from './pool';
 
 // NIP-66 relay discovery events and NIP-65 relay list metadata.
-const KIND_RELAY_DISCOVERY = 30166;
+export const KIND_RELAY_DISCOVERY = 30166;
 const KIND_RELAY_LIST = 10002;
 
 /**

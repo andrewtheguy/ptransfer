@@ -16,7 +16,10 @@ import type { Localized } from '@/lib/i18n';
 import {
   ANONYMOUS_SIGNALING_RELAYS,
   DEFAULT_RELAYS,
+  type DiscoveryProbeResult,
+  NIP66_RELAYS,
   parseRelayInput,
+  probeDiscoveryRelays,
   probeSignalingRelays,
   type RejectedRelayInput,
   type RelayCheck,
@@ -37,6 +40,10 @@ type RelaySource = 'pool' | 'custom';
  * serve one and refuse the other. This page answers both without having to
  * start a transfer to find out, for the shipped pool or for any relay typed
  * in — which is how a candidate gets vetted before it becomes a default.
+ *
+ * The discovery relays are a third pool with a third job — they are only ever
+ * read, for the list of relays a transfer goes on to probe — so they get their
+ * own card and their own check rather than a verdict on kinds they never see.
  */
 export function DebugPage() {
   const t = useT();
@@ -208,12 +215,19 @@ export function DebugPage() {
           {results.length > 0 && (
             <ul className="space-y-5">
               {results.map((result) => (
-                <RelayResult key={result.url} result={result} />
+                <RelayResult
+                  key={result.url}
+                  url={result.url}
+                  connect={result.connect}
+                  checks={[result.pinExchange, result.codeExchange]}
+                />
               ))}
             </ul>
           )}
         </CardContent>
       </Card>
+
+      <DiscoveryRelaysCard />
 
       <Card>
         <CardHeader>
@@ -241,6 +255,110 @@ export function DebugPage() {
         </CardContent>
       </Card>
     </SectionContainer>
+  );
+}
+
+/**
+ * The dedicated NIP-66 pool, checked for what a transfer asks of it: one page
+ * of relay-discovery events with a relay in it worth probing. It keeps its own
+ * state so a run here leaves the signaling verdicts above on screen.
+ */
+function DiscoveryRelaysCard() {
+  const t = useT();
+  const [results, setResults] = useState<DiscoveryProbeResult[]>([]);
+  const [running, setRunning] = useState(false);
+  const [ranAt, setRanAt] = useState<Date | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const run = useCallback(async () => {
+    setRunning(true);
+    setResults([]);
+    try {
+      const probed = await probeDiscoveryRelays(NIP66_RELAYS);
+      if (!mounted.current) return;
+      setResults(probed);
+      setRanAt(new Date());
+    } finally {
+      if (mounted.current) setRunning(false);
+    }
+  }, []);
+
+  const passed = results.filter((r) => r.discovery.passed).length;
+  const reported = results.length > 0 && !running;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          {t({ en: 'Discovery relays', es: 'Relays de descubrimiento' })}
+        </CardTitle>
+        <CardDescription>
+          {t({
+            en: `${NIP66_RELAYS.length} relays in the NIP-66 pool`,
+            es: `${NIP66_RELAYS.length} relays en el grupo NIP-66`,
+          })}
+          {reported
+            ? t({
+                en: ` · ${passed} serve relay discovery`,
+                es: ` · ${passed} sirven el descubrimiento de relays`,
+              })
+            : ''}
+          {ranAt && !running
+            ? t({
+                en: ` · checked ${ranAt.toLocaleTimeString()}`,
+                es: ` · comprobado a las ${ranAt.toLocaleTimeString()}`,
+              })
+            : ''}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-xs text-muted-foreground">
+          {t({
+            en: 'These relays are only read, never used for signaling or for file chunks. A transfer asks them for NIP-66 relay-discovery events to learn which relays it can probe for storage, or to stand in for a signaling relay that failed. Each is asked here for the same first page, and passes if that page names at least one relay outside the hardcoded pools. When none of them does, discovery falls back to the signaling relays above.',
+            es: 'Estos relays solo se leen; nunca se usan para la señalización ni para los fragmentos de archivo. Una transferencia les pide eventos de descubrimiento de relays NIP-66 para saber qué relays puede sondear como almacenamiento, o para sustituir a un relay de señalización que falló. Aquí se pide a cada uno esa misma primera página, y pasa si la página nombra al menos un relay fuera de los grupos fijos. Si ninguno lo hace, el descubrimiento recurre a los relays de señalización de arriba.',
+          })}
+        </p>
+
+        {results.length === 0 && (
+          <ul className="space-y-1 text-sm text-muted-foreground">
+            {NIP66_RELAYS.map((url) => (
+              <li key={url}>• {url.replace('wss://', '')}</li>
+            ))}
+          </ul>
+        )}
+
+        <Button onClick={() => void run()} disabled={running}>
+          {running ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {t({ en: 'Checking relays…', es: 'Comprobando relays…' })}
+            </>
+          ) : (
+            t({ en: 'Check relays', es: 'Comprobar relays' })
+          )}
+        </Button>
+
+        {results.length > 0 && (
+          <ul className="space-y-5">
+            {results.map((result) => (
+              <RelayResult
+                key={result.url}
+                url={result.url}
+                connect={result.connect}
+                checks={[result.discovery]}
+              />
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -274,9 +392,21 @@ function RejectedList({ rejected }: { rejected: RejectedRelayInput[] }) {
   );
 }
 
-function RelayResult({ result }: { result: RelayProbeResult }) {
+/**
+ * One relay's verdicts. It is usable if it passed any of the checks it was
+ * given: the signaling pool is judged on two, the discovery pool on one.
+ */
+function RelayResult({
+  url,
+  connect,
+  checks,
+}: {
+  url: string;
+  connect: RelayProbeStep;
+  checks: RelayCheck[];
+}) {
   const t = useT();
-  const usable = result.pinExchange.passed || result.codeExchange.passed;
+  const usable = checks.some((check) => check.passed);
   return (
     <li className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-4">
@@ -286,7 +416,7 @@ function RelayResult({ result }: { result: RelayProbeResult }) {
           ) : (
             <XCircle className="h-4 w-4 shrink-0 text-destructive" />
           )}
-          <span className="break-all">{result.url.replace('wss://', '')}</span>
+          <span className="break-all">{url.replace('wss://', '')}</span>
         </span>
         {!usable && (
           <span className="shrink-0 text-sm text-destructive">
@@ -295,10 +425,11 @@ function RelayResult({ result }: { result: RelayProbeResult }) {
         )}
       </div>
       <ul className="pl-6 space-y-0.5 text-xs text-muted-foreground">
-        <StepRow step={result.connect} />
+        <StepRow step={connect} />
       </ul>
-      <CheckBlock check={result.pinExchange} />
-      <CheckBlock check={result.codeExchange} />
+      {checks.map((check) => (
+        <CheckBlock key={check.label} check={check} />
+      ))}
     </li>
   );
 }
