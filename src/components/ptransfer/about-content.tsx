@@ -693,6 +693,34 @@ export function AboutContent() {
             ),
           })}
         </p>
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          {t({
+            en: (
+              <>
+                Transfers not connecting?{' '}
+                <LocaleLink
+                  to="/debug"
+                  className="text-primary hover:underline"
+                >
+                  Relay diagnostics
+                </LocaleLink>{' '}
+                checks the public relays the app depends on
+              </>
+            ),
+            es: (
+              <>
+                ¿Las transferencias no conectan? El{' '}
+                <LocaleLink
+                  to="/debug"
+                  className="text-primary hover:underline"
+                >
+                  diagnóstico de relays
+                </LocaleLink>{' '}
+                comprueba los relays públicos de los que depende la aplicación
+              </>
+            ),
+          })}
+        </p>
       </SectionContainer>
     </div>
   );

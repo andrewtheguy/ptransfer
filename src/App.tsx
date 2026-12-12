@@ -43,7 +43,7 @@ function App() {
             <Route path="/r" element={<ReceiveChunkedPage />} />
             <Route path="/cli" element={<CliPage />} />
             <Route path="/about" element={<AboutPage />} />
-            {/* Relay diagnostics: unlinked on purpose, reachable by URL. */}
+            {/* Relay diagnostics: linked only from the foot of the About page. */}
             <Route path="/debug" element={<DebugPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

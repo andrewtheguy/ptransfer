@@ -97,6 +97,16 @@ export function canonicalRelayPool(
   return Object.freeze([...new Set(canonical)]);
 }
 
+// Read-only sources for relay discovery, never signaling or file storage.
+export const NIP66_RELAYS = canonicalRelayPool(
+  [
+    'wss://relay.nostr.watch',
+    'wss://relaypag.es',
+    'wss://monitorlizard.nostr1.com',
+  ],
+  'NIP66_RELAYS',
+);
+
 // Relays used for signaling (both sender and receiver must use the same
 // list). Write entries in canonical form (no trailing slash, no default port)
 // — `relays.test.ts` enforces that the source reads exactly as it is used, and

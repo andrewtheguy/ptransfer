@@ -1,6 +1,6 @@
 import type { Event as NostrEvent } from 'nostr-tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { normalizeRelayUrl } from '../nostr/relays';
+import { NIP66_RELAYS, normalizeRelayUrl } from '../nostr/relays';
 import {
   CONTROL_PROBE_BYTES,
   CONTROL_RELAY_COUNT,
@@ -400,7 +400,7 @@ describe('getRelayCandidates', () => {
     // the health cache — both from a run before this seed list was in force.
     const storage = memoryStorage(
       {
-        candidates: [SEED_RELAYS[0], 'wss://cached.example'],
+        candidates: [SEED_RELAYS[0], ...NIP66_RELAYS, 'wss://cached.example'],
         discoveredAt: 1_000,
         cursor: 0,
       },
@@ -1257,6 +1257,58 @@ describe('prepareStorageRelays', () => {
   });
 });
 
+describe('NIP-66 discovery', () => {
+  for (const discover of [
+    discoverRelayCandidates,
+    discoverAllRelayCandidates,
+  ]) {
+    it(`${discover.name} uses dedicated relays for NIP-66 and signaling for NIP-65`, async () => {
+      const pool = createMockPool();
+      const query = vi.spyOn(pool, 'querySync');
+      pool.store.set(NIP66_RELAYS[0], [
+        makeEvent(30166, [['d', 'wss://primary.example']]),
+      ]);
+      pool.store.set(SEED_RELAYS[0], [
+        makeEvent(30166, [['d', 'wss://backup.example']]),
+        makeEvent(10002, [
+          ['r', 'wss://list.example'],
+          ['r', NIP66_RELAYS[1]],
+        ]),
+      ]);
+      expect(await discover(pool, SEED_RELAYS)).toEqual([
+        'wss://primary.example',
+        'wss://list.example',
+      ]);
+      for (const [urls, filter] of query.mock.calls) {
+        expect(urls).toEqual(
+          filter.kinds?.[0] === 30166 ? NIP66_RELAYS : SEED_RELAYS,
+        );
+      }
+    });
+
+    it.each([
+      'error',
+      'unusable',
+    ])(`${discover.name} falls back on %s primary results`, async (failure) => {
+      const pool = createMockPool();
+      pool.store.set(SEED_RELAYS[0], [
+        makeEvent(30166, [['d', 'wss://backup.example']]),
+      ]);
+      if (failure === 'error') {
+        vi.spyOn(pool, 'querySync').mockRejectedValueOnce(new Error('offline'));
+      } else {
+        pool.store.set(NIP66_RELAYS[0], [
+          makeEvent(30166, [['d', SEED_RELAYS[0]]]),
+          makeEvent(30166, [['d', 'ws://bad.example']]),
+        ]);
+      }
+      expect(await discover(pool, SEED_RELAYS)).toEqual([
+        'wss://backup.example',
+      ]);
+    });
+  }
+});
+
 describe('discoverAllRelayCandidates', () => {
   it('enumerates the whole population instead of sampling one capped page', async () => {
     const total = DISCOVERY_CANDIDATE_CAP + 60;
@@ -1316,6 +1368,7 @@ describe('sweepRelayHealth', () => {
       // Duplicate and junk entries collapse away before probing.
       unprobed: [
         ...candidates,
+        ...NIP66_RELAYS,
         'wss://sweep-a.example/',
         'http://sweep-a.example',
       ],
@@ -1330,7 +1383,8 @@ describe('sweepRelayHealth', () => {
     expect(byUrl.get(candidates[2])?.supportsStorage).toBe(true);
     // None of these relays carry the transfer, so every probed socket is
     // closed instead of left reconnecting behind the upload.
-    for (const url of candidates) expect(pool.closedRelays).toContain(url);
+    for (const url of [...candidates, ...NIP66_RELAYS])
+      expect(pool.closedRelays).toContain(url);
   });
 
   it('enumerates uncapped, caches the enumeration before probing, and leaves the transfer alone', async () => {

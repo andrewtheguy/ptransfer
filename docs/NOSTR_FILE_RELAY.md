@@ -105,12 +105,13 @@ relay* below covers what happens then.
 
 ### Storage relay discovery and health check (`relay-pool.ts`)
 
-1. **Discover candidates** via NIP-66 relay-discovery events (kind 30166) and NIP-65 relay
-   lists (kind 10002) queried against the seed relays (`DEFAULT_RELAYS` from
-   `src/lib/nostr/relays.ts`). The seeds are only queried, never candidates themselves:
-   `DEFAULT_RELAYS` is the signaling pool and never carries chunks, so a failed discovery
-   fails the transfer with the not-enough-relays error rather than degrading to the
-   seeds. Candidates are capped (`DISCOVERY_CANDIDATE_CAP` = 150) and cached —
+1. **Discover candidates** by querying the three dedicated `NIP66_RELAYS` for NIP-66
+   relay-discovery events (kind 30166). If the first page fails or yields no usable
+   non-seed URL, retry on the signaling relays (`DEFAULT_RELAYS`). Background
+   discovery continues paging the selected source. NIP-65 relay lists (kind 10002)
+   always come from the signaling relays. Both pools are defined in
+   `src/lib/nostr/relays.ts` and excluded from chunk storage, including cached
+   candidates. Candidates are capped (`DISCOVERY_CANDIDATE_CAP` = 150) and cached —
    in IndexedDB in the tab, in `relay-cache.json` in the CLI — for seven days. Fresh discovery is merged with the valid cache on every run, so
    new candidates are learned without discarding cached fallbacks. Every candidate has a
    canonical-URL-keyed `relay-health` record containing its discovery/check/success
