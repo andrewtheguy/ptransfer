@@ -111,14 +111,18 @@ relay* below covers what happens then.
    discovery continues paging the selected source. NIP-65 relay lists (kind 10002)
    always come from the signaling relays. Both pools are defined in
    `src/lib/nostr/relays.ts` and excluded from chunk storage, including cached
-   candidates. Candidates are capped (`DISCOVERY_CANDIDATE_CAP` = 150) and cached —
-   in IndexedDB in the tab, in `relay-cache.json` in the CLI — for seven days. Fresh discovery is merged with the valid cache on every run, so
-   new candidates are learned without discarding cached fallbacks. Every candidate has a
+   candidates. Foreground discovery requests up to 100 events per kind and
+   merges fresh results with cached candidates, keeping up to 150 URLs
+   (`DISCOVERY_CANDIDATE_CAP`). The background sweep can request up to 20 pages
+   of 500 events per kind. The cache holds up to 2,000 relay health records
+   (`RELAY_CACHE_MAX_ENTRIES`) in IndexedDB in the tab or `relay-cache.json`
+   in the CLI. The candidate list is reused for up to seven days between
+   refreshes. Every candidate has a
    canonical-URL-keyed `relay-health` record containing its discovery/check/success
    timestamps, latest RTT, consecutive failures, and proven control/storage
-   capabilities. Relays that passed a probe are kept for as long as they keep passing — a healthy
-   entry never expires, only failures and unprobed listings do — and lead later runs
-   by RTT, but are always probed again before receiving file chunks. A change of
+   capabilities. Failed and unprobed records age out after seven days. Healthy
+   records have no time limit but remain subject to cache eviction. Proven
+   relays lead later runs by RTT and are probed again before receiving file chunks. A change of
    `RELAY_CACHE_VERSION` resets the cache on both hosts — IndexedDB recreates only
    the current stores, the CLI ignores a file of another version — and cached data
    is never migrated.
@@ -139,8 +143,8 @@ relay* below covers what happens then.
    after `destroy()`, so no connection or reconnect loop outlives the transfer.
 3. **Select the batch**: up to `UPLOAD_RELAY_COUNT` (16) relays via a
    rotating cursor persisted with the candidate cache, load-balancing across uploads. The transfer's
-   control relays and the whole `DEFAULT_RELAYS` signaling pool are filtered out of the
-   candidates first (also catching stale caches written before seeds were barred). The
+   control relays and both hardcoded pools (`DEFAULT_RELAYS` and `NIP66_RELAYS`)
+   are filtered out first, even when candidates come from the cache. The
    storage ring and the control relays are mutually exclusive, so chunk traffic never
    competes with the control channel on a shared relay. The minimum viable batch is two
    relays. The batch order
@@ -218,7 +222,7 @@ The `NostrFileManifest` (v7) is the **first control-channel message** (`t: 'mani
 sealed under the session key like every other control message and never carried in a
 code: version, file name/size/MIME, base64 SHA-256 of the plaintext, the ephemeral
 pubkey, the whole-payload compression mode (`deflate` or `none`) and the compressed
-payload size, chunk size, total chunks, and created/expiry timestamps. The transfer id
+payload size, chunk size, total chunks, codec identifier (`enc: 2`), and created/expiry timestamps. The transfer id
 and control relays are session-level — the id is derived from the ECDH secret
 (`session.ts`), the relays are the offer's relays — so neither is repeated in the
 manifest. The storage ring is not in it either — that arrives in the `avail` messages.
@@ -480,7 +484,7 @@ sequenceDiagram
 | `src/lib/nostr-file/events.ts` | Chunk/probe event construction and fetch filters |
 | `src/lib/nostr-file/manifest.ts` | Manifest schema/validation |
 | `src/lib/nostr-file/relay-pool.ts` | NIP-66/65 discovery, health probes, batch selection; the relay cache's records and `RelayPoolStorage` |
-| `src/lib/nostr-file/relay-cache-idb.ts`, `cli/code/relay-store.ts` | The relay cache in IndexedDB (tab) and in a file under `flock` (CLI), or in memory for one run where `PTRANSFER_RELAY_CACHE` is `off`; every change one read-modify-write |
+| `src/lib/nostr-file/relay-cache-idb.ts`, `cli/code/relay-store.ts` | The relay cache in IndexedDB (tab) and in a file protected by `flock` on Unix or a named mutex on Windows (CLI), or in memory for one run where `PTRANSFER_RELAY_CACHE` is `off`; every change one read-modify-write |
 | `src/lib/nostr-file/pool.ts`, `mock-pool.ts` | `NostrFilePool` abstraction + in-memory relay network for tests |
 | `src/lib/nostr-file/transfer-pool.ts` | `createTransferPool`: SimplePool with guaranteed socket teardown |
 | `src/lib/nostr-file/upload.ts` | Publish-with-retry, control/storage relay resolution, and background storage preparation |

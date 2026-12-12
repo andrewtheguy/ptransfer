@@ -10,11 +10,9 @@ Code Exchange session an anonymous PIN carries asks for that mode's Tor
 fallback rather than its clearnet one. A direct connection is still WebRTC, so
 the option does not make the transfer as a whole anonymous.
 
-The browser tab runs it from `src/lib`, and the CLI in `cli/` will run the
-same code once its transfer commands land ([ROADMAP.md](ROADMAP.md)); this
-document is the specification of what that code does on the wire. Three things here are
-what the two sides have to agree on, and a peer that runs a different protocol
-version can only fail closed on them:
+The browser tab and CLI share the implementation in `src/lib`. In the CLI,
+use `send --pin --anonymous` to start a transfer and `receive --pin` to join
+one. This specification covers three things both peers must agree on.
 
 - the two PIN lengths and their layouts — a length neither side mints is
   refused by the length-and-checksum test rather than guessed at;
@@ -24,8 +22,10 @@ version can only fail closed on them:
 - and the rule that a socket for one may be opened only to
   `ws://<v3 address>.onion`.
 
-There is no version on the wire here, and none is needed; compare the Tor
-transfer mode, whose frames do carry one. Everything else below — how Tor is reached,
+Anonymous signaling uses the same `protocolVersion` checks as ordinary
+[PIN Exchange](./INTEROP_PROTOCOL.md)
+in the rendezvous and sealed claim. The option adds no version field.
+Everything else below — how Tor is reached,
 the timeouts, the bridge question, the privacy discussion, where the code
 lives — is host detail, and the option stays outside
 [INTEROP_PROTOCOL.md](./INTEROP_PROTOCOL.md) while the relay pool is
@@ -132,13 +132,11 @@ pTransfer's bridge UI, IndexedDB persistence, stricter directory-seed freshness
 rule, and local development overrides are documented in
 [TOR_BROWSER.md](./TOR_BROWSER.md).
 
-The CLI uses the same webtor-wasm client under Bun, with the websocket bridge;
-the webrtc bridge is browser-only for now. A *web* side exposes webtor-rs's two
-Snowflake choices through `src/components/ptransfer/tor-bridge-choice.tsx`,
-independently of its peer — every peer meets every other inside Tor, so the
-choices need not match.
+Both hosts offer the same two Snowflake bridges. The CLI defaults to
+`--bridge websocket` and also accepts `--bridge webrtc`. Each peer chooses
+independently because they meet inside Tor.
 
-The sender picks it in **Advanced options** on the send tab, next to the switch.
+In the browser, the sender picks a bridge in **Advanced options** on the send tab, next to the switch.
 The receiver is asked once its PIN turns out to be an anonymous one, before any
 bootstrap starts — spending minutes to discover the fixed endpoint is blocked,
 and then spending them again, is worth one question.
@@ -158,14 +156,14 @@ It does not hide a device's IP address from:
 
 - the host serving the pTransfer application;
 - the Snowflake broker, volunteer proxy, and STUN services used for Tor entry;
-- the other WebRTC peer, once the direct connection is negotiated; or
+- the other WebRTC peer, through the candidates exchanged during setup; or
 - the STUN services used for file-transfer ICE candidate discovery.
 
 That last pair is the important limit. **A direct connection does not go
 through Tor.** File data travels over the same direct WebRTC data channel as any
-other PIN Exchange transfer whenever one forms, so the peer learns an IP address
-for this device at that moment, and so may STUN. What the option removes is the
-relays' view.
+other PIN Exchange transfer whenever one forms. Even if the direct attempt
+fails, STUN queries and the exchange of ICE candidates can already have
+exposed network addresses.
 
 When no direct connection forms, the file does go through Tor. The offer an
 anonymous PIN session carries asks for Code Exchange's Tor fallback
@@ -181,9 +179,9 @@ Nostr events remain end-to-end protected exactly as in ordinary PIN Exchange.
 Tor adds transport-level network privacy; it does not replace SPAKE2, event
 signatures, the sealed codes, or content encryption.
 
-The PIN's length is public in the same sense the PIN is: whoever sees it knows
-the mode. Since the PIN is only ever handed to the intended recipient, that
-tells nobody anything they could not have learned by watching the transfer.
+Anyone who sees the PIN can infer the mode from its length and try to claim
+the transfer. A successful claimant learns the file metadata. Get the
+confirmation code directly from the intended receiver before sending the file.
 
 ## Where the code lives
 

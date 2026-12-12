@@ -10,9 +10,9 @@ proving control relays before the offer QR and preparing the storage ring
 behind it. Concretely:
 - Skip or defer re-probing relays that passed recently, instead of probing
   every candidate again on each exchange.
-- Skip the in-depth background sweep (the uncapped enumeration of the whole
-  relay population, beyond ~200 candidates) when one was completed recently,
-  rather than re-enumerating and re-probing everything behind every exchange.
+- Skip the background sweep when one completed recently. It currently pages
+  through relay lists and discovery events beyond the 150 candidates used
+  for foreground selection.
 
 ### Custom Relay Configuration
 Allow users to specify their own preferred Nostr relays for signaling.
@@ -22,8 +22,8 @@ A command-line host for the same `src/lib` code the browser tab runs, so a
 change to the web app is a change to the CLI by construction. It replaces the
 retired Rust `ptransfer-cli`, which reimplemented every wire format separately.
 
-**Linux, macOS and Windows.** The CLI runs on Linux (glibc) and macOS, on x64
-and arm64, and on Windows x64 (phase 5). Files larger than 2 GiB are what
+**Linux, macOS and Windows.** Release binaries target Linux (glibc) on x64
+and arm64, macOS on arm64, and Windows on x64 (phase 5). Files larger than 2 GiB are what
 [beam-rs](https://github.com/andrewtheguy/beam-rs) is for. Where the systems
 differ the difference is spelled out in the one place it matters, not hidden
 behind a portability layer:
@@ -92,8 +92,8 @@ behind a portability layer:
      switch of that name. Codes are carried as text, since a terminal has no
      camera, and are the same text the tab copies and pastes, so either end can
      be a tab. Both fallbacks run: the Nostr file relay, with the relay cache in
-     `relay-cache.json` — changed under an `flock` on `relay-cache.lock`, as
-     the Rust CLI did, so concurrent senders keep each other's verdicts — and
+     `relay-cache.json` — protected by `flock` on `relay-cache.lock` on Unix
+     and a named mutex on Windows so concurrent senders keep each other's verdicts — and
      with `--anonymous` the Tor one. The engine in
      `src/lib/code-exchange` takes what differs per host as an `ExchangeHost`.
    - **3b** (done): `send --pin <path>...` shows a PIN to read out — a fresh
