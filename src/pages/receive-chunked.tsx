@@ -9,7 +9,6 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnonymousReceiveForm } from '@/components/ptransfer/anonymous-receive-form';
 import { AnswerReturn } from '@/components/ptransfer/answer-return';
 import { TransferStatus } from '@/components/ptransfer/transfer-status';
 import { Button } from '@/components/ui/button';
@@ -18,18 +17,11 @@ import { useCodeReceive } from '@/hooks/use-code-receive';
 import { useQRScanner } from '@/hooks/useQRScanner';
 import { useLocaleNavigate, useT } from '@/i18n/locale-context';
 import { extractChunkParam } from '@/lib/chunk-utils';
-import { isAnonymousOffer, parseMutualPayload } from '@/lib/code-signaling';
 import { downloadFile } from '@/lib/download-file';
 import { formatFileSize, getMimeTypeDescription } from '@/lib/file-utils';
-import { DEFAULT_TOR_BRIDGE, type TorBridge } from '@/lib/tor/bridge';
 import { isMobileDevice } from '@/lib/utils';
 
-/**
- * The bridge step only ever appears for an offer that asked for the anonymous
- * fallback: taking such an offer in starts a Tor bootstrap, so which Snowflake
- * bridge to spend those minutes on is asked before it rather than after.
- */
-type PageStep = 'collecting' | 'bridge' | 'transferring';
+type PageStep = 'collecting' | 'transferring';
 
 export function ReceiveChunkedPage() {
   const t = useT();
@@ -71,25 +63,10 @@ export function ReceiveChunkedPage() {
       chunkState.assembledPayload &&
       step === 'collecting'
     ) {
-      // A container that will not parse is handed over anyway: rejecting it is
-      // the hook's job, and it has a state to report the failure in.
-      const parsed = parseMutualPayload(chunkState.assembledPayload);
-      if (parsed && isAnonymousOffer(parsed)) {
-        setStep('bridge');
-        return;
-      }
       setStep('transferring');
-      startReceive({ bridge: DEFAULT_TOR_BRIDGE });
+      startReceive();
     }
   }, [chunkState.isComplete, chunkState.assembledPayload, step, startReceive]);
-
-  const handleBridge = useCallback(
-    (bridge: TorBridge) => {
-      setStep('transferring');
-      startReceive({ bridge });
-    },
-    [startReceive],
-  );
 
   // Submit the assembled offer once the hook is waiting for it
   useEffect(() => {
@@ -341,24 +318,6 @@ export function ReceiveChunkedPage() {
     );
   }
 
-  // --- Which bridge this tab reaches Tor through ---
-  if (step === 'bridge') {
-    return (
-      <div className="flex w-full justify-center">
-        <div className="w-full max-w-md space-y-4 pt-4">
-          <h2 className="text-lg font-semibold text-center">
-            {t({ en: 'Receiving File', es: 'Recibiendo archivo' })}
-          </h2>
-          <AnonymousReceiveForm
-            mode="code"
-            onSubmit={handleBridge}
-            onCancel={handleCancel}
-          />
-        </div>
-      </div>
-    );
-  }
-
   // --- Transferring ---
   const answerData = receiveState.answerData;
   // Covers both stints that keep the response up with a fallback already
@@ -389,12 +348,6 @@ export function ReceiveChunkedPage() {
             simulateNoDirect={receiveState.simulateNoDirect}
             onSimulateNoDirectChange={setSimulateNoDirect}
             directRouteDead={receiveState.directRouteDead}
-            fallbackName={
-              receiveState.anonymousFallback
-                ? 'Tor'
-                : t({ en: 'the Nostr relays', es: 'los relays de Nostr' })
-            }
-            torStatus={receiveState.torStatus}
           />
         )}
 

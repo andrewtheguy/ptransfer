@@ -11,6 +11,7 @@ import {
   CONTROL_MESSAGE_MAX_BYTES,
   CONTROL_RELAY_MAX,
   EVENT_KIND_FILE_CHUNK,
+  MAX_RELAY_URL_LENGTH,
   NOSTR_FILE_AAD_PREFIX,
   PUBLISH_BACKOFF_BASE_MS,
   PUBLISH_MAX_RETRIES,
@@ -295,7 +296,8 @@ function parseRelayList(value: unknown, max: number): string[] | null {
   if (!Array.isArray(value) || value.length > max) return null;
   const relays: string[] = [];
   for (const relay of value) {
-    if (typeof relay !== 'string' || relay.length >= 200) return null;
+    if (typeof relay !== 'string' || relay.length > MAX_RELAY_URL_LENGTH)
+      return null;
     const normalized = normalizeRelayUrl(relay);
     if (normalized === null) return null;
     relays.push(normalized);
@@ -410,9 +412,6 @@ export interface ControlChannel {
  * When a control relay stops being worth publishing to. `onDemoted` is
  * called once per relay, from inside the failing publish, so the caller can
  * put a replacement in its place; the channel itself never promotes.
- *
- * Omit it and nothing is ever demoted — which is what the anonymous
- * fallback's two-relay onion pool wants, having nothing to fall back to.
  */
 export interface ControlDemotionPolicy {
   /** Never demote below this many active relays. */
@@ -459,13 +458,6 @@ class ControlRelaySet {
     stats: NostrFileTransferStats | undefined,
     policy: ControlDemotionPolicy | undefined,
   ) {
-    // Taken as given, deliberately: `accept` runs `normalizeRelayUrl` because
-    // it takes URLs off a peer's `avail`, and that normalizer refuses `ws://`
-    // and `.onion` by design. The anonymous fallback opens this channel on the
-    // onion pool, so canonicalizing here would empty its relay set. Callers
-    // hand over canonical URLs already — a pool from `canonicalRelayPool`, an
-    // offer list through `normalizeOfferRelays`, a probe result from
-    // `canonicalUrls`.
     this.active = [...new Set(relays)];
     this.known = new Set(this.active);
     this.stats = stats;
@@ -597,8 +589,7 @@ async function publishToAny(
  * The relay set is live rather than fixed. With a `demotion` policy, a relay
  * that keeps giving up publishes stops being published to and the caller is
  * told, so it can `add` a replacement; the subscription stays, so nothing the
- * peer sends over it is lost. Without one — the anonymous fallback's onion
- * pool, the hello watch — the set only ever grows.
+ * peer sends over it is lost. Without a policy the set only grows.
  *
  * `onMessage` receives every decryptable peer message with its author
  * pubkey; authorization (which pubkey is the peer) and ordering are the

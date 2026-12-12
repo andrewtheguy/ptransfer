@@ -8,20 +8,13 @@ import {
   type SenderFallback,
   startSenderFallback,
 } from '@/lib/code-exchange/send';
-import {
-  describeSendSource,
-  torFallbackRefusal,
-} from '@/lib/code-exchange/source';
-import { createTorProgress } from '@/lib/code-exchange/tor-progress';
+import { describeSendSource } from '@/lib/code-exchange/source';
 import type { SignalingPayload } from '@/lib/code-signaling';
 import { TRANSFER_EXPIRATION_MS } from '@/lib/crypto';
 import type { DuplexChannel } from '@/lib/duplex-channel';
 import { P2PConnectionError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
-import { AnonymousSignalingTransport } from '@/lib/nostr/anonymous-transport';
 import type { NostrFileTransferStats } from '@/lib/nostr-file/stats';
-import type { TorBridge } from '@/lib/tor/bridge';
-import { bootstrapTorClient } from '@/lib/tor/client';
 import type { TransferSource } from '@/lib/transfer-source';
 import type { WebRTCConnection } from '@/lib/webrtc';
 
@@ -38,9 +31,6 @@ export type CodeTransferStatus =
   | 'preparing'
   | 'discovering_relays'
   | 'uploading'
-  // The anonymous fallback holds its onion service open for a receiver that
-  // has to build a rendezvous circuit to reach it.
-  | 'waiting_for_receiver'
   | 'complete'
   | 'error';
 
@@ -87,20 +77,9 @@ interface CodeTransferStateOther extends CodeTransferStateBase {
 // Discriminated union for Code Exchange transfer state
 export type CodeTransferState = CodeTransferStateError | CodeTransferStateOther;
 
-export interface CodeSendOptions {
-  /**
-   * Run the fallback inside Tor rather than on the clearnet: the control
-   * channel on the onion relay pool, the file over an onion service this tab
-   * publishes. The offer records it, so the receiving page follows.
-   */
-  anonymousRelay: boolean;
-  /** Which Snowflake bridge to reach Tor through. Ignored otherwise. */
-  bridge: TorBridge;
-}
-
 export interface UseCodeSendReturn {
   state: CodeTransferState;
-  send: (content: TransferSource, options: CodeSendOptions) => Promise<void>;
+  send: (content: TransferSource) => Promise<void>;
   submitAnswer: (answerData: Uint8Array) => void;
   /**
    * Show the code now rather than wait for replacements for defunct default
@@ -131,17 +110,10 @@ export function useCodeSend(): UseCodeSendReturn {
   // The fallback prepared behind the exchange: the relays the offer names
   // and, if the direct connection fails, what carries the file.
   const fallbackRef = useRef<SenderFallback | null>(null);
-  // The Tor client behind an anonymous fallback. Null for a clearnet
-  // transfer, which never loads one. Closing it takes the bootstrap, every
-  // relay socket, and every circuit with it.
-  const transportRef = useRef<AnonymousSignalingTransport | null>(null);
 
   const teardownFallback = useCallback(() => {
     fallbackRef.current?.close();
     fallbackRef.current = null;
-    const transport = transportRef.current;
-    transportRef.current = null;
-    transport?.close();
   }, []);
 
   const clearExpirationTimeout = useCallback(() => {
@@ -171,10 +143,6 @@ export function useCodeSend(): UseCodeSendReturn {
     setState({ status: 'idle' });
   }, [clearExpirationTimeout, teardownFallback]);
 
-  // Navigating away ends the transfer, as it does in the Tor modes: nothing
-  // reaches this hook once it is gone, and an anonymous fallback left running
-  // would hold a Tor client, its circuits, and an onion service until the
-  // session expired.
   useEffect(() => () => cancel(), [cancel]);
 
   // The scanned or pasted answer lands here; the sender's explicit action is
@@ -194,16 +162,12 @@ export function useCodeSend(): UseCodeSendReturn {
   }, []);
 
   const send = useCallback(
-    async (content: TransferSource, options: CodeSendOptions) => {
+    async (content: TransferSource) => {
       // Guard against concurrent invocations
       if (sendingRef.current) return;
       sendingRef.current = true;
       cancelledRef.current = false;
       const isCancelled = () => cancelledRef.current;
-      // Decides both halves of the fallback at once, and nothing else: the
-      // exchange, the direct attempt and the code itself are the same either
-      // way. Read once here so no branch below can disagree with the offer.
-      const anonymous = options.anonymousRelay;
 
       try {
         const described = describeSendSource(content);
@@ -214,39 +178,10 @@ export function useCodeSend(): UseCodeSendReturn {
         const { metadata } = described;
         const { fileName, fileSize, mimeType } = metadata;
 
-        // The fallback's own ceiling, checked here rather than where the
-        // fallback starts: the protocol puts the refusal on the selection.
-        const torRefusal = anonymous ? torFallbackRefusal(content) : null;
-        if (torRefusal) {
-          setState({ status: 'error', message: torRefusal });
-          return;
-        }
-
         teardownFallback();
-        // The anonymous fallback needs a Tor client, and that is minutes
-        // rather than seconds. Starting the bootstrap here — behind the
-        // exchange, exactly where the clearnet path proves its relays — is
-        // what keeps the fallback from beginning one only once the direct
-        // route is known to be dead. Bootstrapping publishes nothing: the
-        // onion service is established after the response is accepted, and
-        // not before.
-        const torProgress = createTorProgress();
-        let transport: AnonymousSignalingTransport | null = null;
-        if (anonymous) {
-          const onStatus = (message: string) => {
-            console.info('[tor] Code Exchange fallback:', message);
-            torProgress.push(message);
-          };
-          transport = new AnonymousSignalingTransport({
-            bootstrap: () =>
-              bootstrapTorClient({ bridge: options.bridge, onStatus }),
-          });
-          transportRef.current = transport;
-        }
         const fallback = startSenderFallback({
-          kind: anonymous ? 'anonymous' : 'relay',
+          fileSize: metadata.fileSize,
           host: BROWSER_EXCHANGE_HOST,
-          transport,
           isCancelled,
         });
         fallbackRef.current = fallback;
@@ -337,7 +272,6 @@ export function useCodeSend(): UseCodeSendReturn {
           content,
           metadata,
           fallback,
-          torProgress: transport ? torProgress : null,
           isCancelled,
           report,
           answerMismatchMessage: t({

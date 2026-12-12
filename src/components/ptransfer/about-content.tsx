@@ -68,8 +68,8 @@ const PIN_DETAILS: SpecItem[] = [
   {
     label: { en: 'PIN format:', es: 'Formato del PIN:' },
     value: {
-      en: '12 case-sensitive letters and digits: 3 public locator characters, 8 secret characters, and a checksum. With anonymous signaling on it is 16, with 12 secret characters',
-      es: '12 letras y dígitos que distinguen mayúsculas de minúsculas: 3 caracteres públicos de localización, 8 caracteres secretos y un dígito de control. Con la señalización anónima activada son 16, con 12 caracteres secretos',
+      en: '12 case-sensitive letters and digits: 3 public locator characters, 8 secret characters, and a checksum',
+      es: '12 letras y dígitos que distinguen mayúsculas de minúsculas: 3 caracteres públicos de localización, 8 caracteres secretos y un dígito de control',
     },
   },
   {
@@ -100,15 +100,8 @@ const PIN_DETAILS: SpecItem[] = [
   {
     label: { en: 'Fallback:', es: 'Respaldo:' },
     value: {
-      en: "Code Exchange's: public Nostr relays, or Tor with anonymous signaling on, for eligible files up to 100 MiB",
-      es: 'El de Intercambio por código: relays públicos de Nostr, o Tor con la señalización anónima activada, para archivos admitidos de hasta 100 MiB',
-    },
-  },
-  {
-    label: { en: 'Anonymous signaling:', es: 'Señalización anónima:' },
-    value: {
-      en: 'Optional and experimental: the sender turns it on, the PIN comes out longer, and both sides carry the handshake through Tor to onion-service relays instead. A direct file transfer is unaffected; the fallback goes through Tor',
-      es: 'Opcional y experimental: el emisor la activa, el PIN sale más largo y ambos extremos llevan la negociación a través de Tor hasta relays que funcionan como servicios onion. Una transferencia directa no cambia; el respaldo pasa por Tor',
+      en: 'Public Nostr relays for encrypted files up to 100 MiB',
+      es: 'Relays públicos de Nostr para archivos cifrados de hasta 100 MiB',
     },
   },
 ];
@@ -131,13 +124,6 @@ const QR_DETAILS: SpecItem[] = [
     value: {
       en: 'The response carries a tag derived from the shared key, the code it answers, and its own contents; the sender verifies it automatically, so a response from another transfer or altered in transit is refused. Nothing to read out or type',
       es: 'La respuesta lleva una etiqueta derivada de la clave compartida, del código al que responde y de su propio contenido; el emisor la verifica automáticamente, así que se rechaza una respuesta de otra transferencia o alterada por el camino. No hay nada que dictar ni escribir',
-    },
-  },
-  {
-    label: { en: 'Anonymous fallback:', es: 'Respaldo anónimo:' },
-    value: {
-      en: 'Optional and experimental: onion-service relays carry control messages and a temporary onion service carries the file',
-      es: 'Opcional y experimental: relays que funcionan como servicios onion llevan los mensajes de control y un servicio onion temporal lleva el archivo',
     },
   },
 ];
@@ -233,8 +219,8 @@ export function AboutContent() {
           <div className="mt-5 space-y-4 text-pretty text-base text-muted-foreground">
             <p>
               {t({
-                en: 'pTransfer is a free, open-source tool for sending files and folders straight from one device to another with end-to-end encryption. Your content is encrypted in your browser and first tries a direct peer-to-peer connection in the two WebRTC modes. If that connection cannot be established, eligible Code Exchange files can use the selected encrypted fallback: public Nostr relays ordinarily, or Tor with the experimental anonymous option.',
-                es: 'pTransfer es una herramienta gratuita y de código abierto para enviar archivos y carpetas directamente de un dispositivo a otro con cifrado de extremo a extremo. Tu contenido se cifra en tu navegador y, en los dos modos WebRTC, primero intenta una conexión directa entre dispositivos. Si esa conexión no se puede establecer, los archivos admitidos en Intercambio por código pueden usar el respaldo cifrado elegido: normalmente relays públicos de Nostr, o Tor con la opción anónima experimental.',
+                en: 'pTransfer is a free, open-source tool for sending files and folders straight from one device to another with end-to-end encryption. Your content is encrypted in your browser and first tries a direct peer-to-peer connection in the two WebRTC modes. If that connection cannot be established, both modes can relay encrypted files up to 100 MiB through public Nostr relays.',
+                es: 'pTransfer es una herramienta gratuita y de código abierto para enviar archivos y carpetas directamente de un dispositivo a otro con cifrado de extremo a extremo. Tu contenido se cifra en tu navegador y, en los dos modos WebRTC, primero intenta una conexión directa entre dispositivos. Si esa conexión no se puede establecer, ambos modos pueden enviar archivos cifrados de hasta 100 MiB mediante relays públicos de Nostr.',
               })}
             </p>
             <p>
@@ -346,8 +332,8 @@ export function AboutContent() {
               </p>
               <p className="mt-2 text-sm text-muted-foreground">
                 {t({
-                  en: "Coordination starts by handing the recipient a signaling payload — by QR code or copy/paste — with no account and no coordination server holding it. That payload is obfuscated, not encrypted, so hand it only to the intended recipient. The recipient hands the response back the same way — by QR or copy/paste — and it only enters the sender's page when the sender scans or pastes it. STUN may help find a direct route when internet is available. If direct WebRTC fails, an eligible encrypted file up to 100 MiB can use the selected fallback: temporary public Nostr relays by default, or Tor when the experimental anonymous option is on.",
-                  es: 'La coordinación empieza cuando le entregas al receptor un paquete de señalización, por código QR o copiando y pegando, sin cuentas y sin ningún servidor de coordinación que lo guarde. Ese paquete está ofuscado, no cifrado, así que entrégaselo solo a quien deba recibirlo. El receptor te devuelve la respuesta de la misma forma, por código QR o copiando y pegando, y solo llega a la página del emisor cuando este la escanea o la pega. STUN puede ayudar a encontrar una ruta directa si hay conexión a internet. Si falla el WebRTC directo, un archivo cifrado admitido de hasta 100 MiB puede usar el respaldo elegido: relays públicos temporales de Nostr de forma predeterminada, o Tor si la opción anónima experimental está activada.',
+                  en: "Coordination starts by handing the recipient a signaling payload — by QR code or copy/paste — with no account and no coordination server holding it. That payload is obfuscated, not encrypted, so hand it only to the intended recipient. The recipient hands the response back the same way — by QR or copy/paste — and it only enters the sender's page when the sender scans or pastes it. STUN may help find a direct route when internet is available. If direct WebRTC fails, an eligible encrypted file up to 100 MiB can use public Nostr relays.",
+                  es: 'La coordinación empieza cuando le entregas al receptor un paquete de señalización, por código QR o copiando y pegando, sin cuentas y sin ningún servidor de coordinación que lo guarde. Ese paquete está ofuscado, no cifrado, así que entrégaselo solo a quien deba recibirlo. El receptor te devuelve la respuesta de la misma forma, por código QR o copiando y pegando, y solo llega a la página del emisor cuando este la escanea o la pega. STUN puede ayudar a encontrar una ruta directa si hay conexión a internet. Si falla el WebRTC directo, un archivo cifrado admitido de hasta 100 MiB puede usar relays públicos de Nostr.',
                 })}
               </p>
               <ul className="mt-3 list-inside list-disc space-y-1 text-sm text-muted-foreground">
@@ -415,12 +401,6 @@ export function AboutContent() {
                   {t({
                     en: 'Relay servers coordinate signaling only; they do not get plaintext file contents or your decryption key.',
                     es: 'Los servidores relay solo coordinan la señalización; no reciben el contenido de los archivos en claro ni tu clave de descifrado.',
-                  })}
-                </li>
-                <li>
-                  {t({
-                    en: "The experimental Anonymous signaling option, which the sender turns on and the recipient's page detects from the longer PIN, routes both devices' relay connections through Tor to relays run as onion services. It is slower and less reliable, and it does not anonymize the direct WebRTC connection or STUN; if no direct connection forms, the file goes through Tor rather than public relays.",
-                    es: 'La opción experimental de señalización anónima, que activa el emisor y que la página del receptor detecta por el PIN más largo, envía las conexiones de ambos dispositivos con los relays a través de Tor, hacia relays que funcionan como servicios onion. Es más lenta y menos fiable, y no anonimiza la conexión WebRTC directa ni STUN; si no se logra una conexión directa, el archivo pasa por Tor en lugar de por relays públicos.',
                   })}
                 </li>
                 <li>
@@ -510,12 +490,12 @@ export function AboutContent() {
                 <>
                   Both WebRTC modes try a direct route first, and neither
                   configures a TURN server. If no direct route exists, either
-                  can use its selected encrypted fallback for eligible files up
-                  to 100 MiB, but both the public-relay and Tor options are
-                  best-effort too. Tor Onion Service is a separate mode and
-                  creates no WebRTC connection between the peers. If a transfer
-                  cannot complete and the devices are together, transfer the
-                  file offline with animated QR codes using{' '}
+                  can send encrypted files up to 100 MiB through public Nostr
+                  relays when enough relays are available. Tor Onion Service is
+                  a separate mode and creates no WebRTC connection between the
+                  peers. If a transfer cannot complete and the devices are
+                  together, transfer the file offline with animated QR codes
+                  using{' '}
                   <a
                     href={OFFLINE_QR_TRANSFER_URL}
                     target="_blank"
@@ -531,14 +511,13 @@ export function AboutContent() {
                 <>
                   Los dos modos WebRTC intentan primero una ruta directa, y
                   ninguno configura un servidor TURN. Si no hay ruta directa,
-                  cualquiera de los dos puede usar el respaldo cifrado elegido
-                  para archivos admitidos de hasta 100 MiB, aunque tanto la
-                  opción de relays públicos como la de Tor funcionan también sin
-                  garantías. El modo Servicio onion de Tor es independiente y no
-                  crea ninguna conexión WebRTC entre los dispositivos. Si una
-                  transferencia no puede completarse y los dispositivos están
-                  juntos, transfiere el archivo sin conexión con códigos QR
-                  animados usando{' '}
+                  cualquiera de los dos puede enviar archivos cifrados de hasta
+                  100 MiB a través de relays públicos de Nostr si hay
+                  suficientes disponibles. El modo Servicio onion de Tor es
+                  independiente y no crea ninguna conexión WebRTC entre los
+                  dispositivos. Si una transferencia no puede completarse y los
+                  dispositivos están juntos, transfiere el archivo sin conexión
+                  con códigos QR animados usando{' '}
                   <a
                     href={OFFLINE_QR_TRANSFER_URL}
                     target="_blank"

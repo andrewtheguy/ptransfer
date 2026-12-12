@@ -11,7 +11,7 @@ import { EVENT_KIND_DATA_TRANSFER } from './types';
  * Once the PIN handshake has locked a receiver and the sender's operator has
  * typed that receiver's confirmation code, the two sides run a Code Exchange
  * session — the same PT01 offer, ECDH agreement, answer confirmation tag,
- * direct attempt and fallbacks. The only difference is how the codes travel:
+ * direct attempt and fallback. The only difference is how the codes travel:
  * not handed over by a person, but sealed under the PAKE session's signals key
  * inside the kind-24243 signal events this mode already uses.
  *

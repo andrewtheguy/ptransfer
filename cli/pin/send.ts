@@ -4,20 +4,17 @@ import {
   createSenderOffer,
   readAnswer,
   type SenderFallback,
-  type SendFallbackKind,
   type SendReport,
   startSenderFallback,
 } from '@/lib/code-exchange/send';
-import {
-  describeSendSource,
-  torFallbackRefusal,
-} from '@/lib/code-exchange/source';
-import { createTorProgress } from '@/lib/code-exchange/tor-progress';
-import type { PinKind } from '@/lib/crypto';
+import { describeSendSource } from '@/lib/code-exchange/source';
 import type { DuplexChannel } from '@/lib/duplex-channel';
 import { type Localized, t } from '@/lib/i18n';
-import { carryOfferForAnswer, type NostrClient } from '@/lib/nostr';
-import { AnonymousSignalingTransport } from '@/lib/nostr/anonymous-transport';
+import {
+  carryOfferForAnswer,
+  DEFAULT_RELAYS,
+  type NostrClient,
+} from '@/lib/nostr';
 import {
   ANSWER_WAIT_TIMEOUT_MS,
   CONFIRM_CODE_ENTRY_TIMEOUT_MS,
@@ -27,15 +24,11 @@ import {
   type PinRendezvous,
   startPinRendezvous,
 } from '@/lib/pin-exchange/send';
-import {
-  openPinSignaling,
-  pinSignalingRelays,
-} from '@/lib/pin-exchange/signaling';
+import { openPinSignaling } from '@/lib/pin-exchange/signaling';
 import type { TransferSource } from '@/lib/transfer-source';
 import type { WebRTCConnection } from '@/lib/webrtc';
 import { createCliHost } from '../code/host';
 import { onInterrupt } from '../interrupt';
-import { bootstrapTor, type TorOptions } from '../tor/bootstrap';
 import type { Presenter } from '../ui/presenter';
 
 /**
@@ -62,18 +55,13 @@ const CODE_MISMATCH: Localized = {
 
 export interface PinSendOptions {
   content: TransferSource;
-  /** Carry the handshake, and the fallback, through Tor rather than clearnet relays. */
-  anonymous: boolean;
-  /** How to reach Tor, for an anonymous transfer. */
-  torOptions: TorOptions;
   cacheDir: string;
-  verbose: boolean;
   /** Where the PIN is shown and the confirmation code comes back from. */
   presenter: Presenter;
 }
 
 export async function sendByPin(options: PinSendOptions): Promise<number> {
-  const { content, anonymous, presenter } = options;
+  const { content, presenter } = options;
   const say = (line: string) => presenter.say(line);
   const described = describeSendSource(content);
   if ('error' in described) throw new Error(described.error);
@@ -84,16 +72,10 @@ export async function sendByPin(options: PinSendOptions): Promise<number> {
     destination: null,
   });
 
-  // The PIN's length is what tells the receiver which relay pool to look on,
-  // so the kind and the pool are decided together and never separately.
-  const pinKind: PinKind = anonymous ? 'anonymous' : 'standard';
-  const relays = pinSignalingRelays(anonymous);
-
   // The status of the signal that stopped the command, once one has.
   let interrupted: number | null = null;
   const isCancelled = () => interrupted !== null;
   let client: NostrClient | null = null;
-  let transport: AnonymousSignalingTransport | null = null;
   let fallback: SenderFallback | null = null;
   let rendezvous: PinRendezvous | null = null;
   let rtc: WebRTCConnection | null = null;
@@ -110,8 +92,6 @@ export async function sendByPin(options: PinSendOptions): Promise<number> {
     rendezvous = null;
     client?.close();
     client = null;
-    transport?.close();
-    transport = null;
     if (!cancelled) {
       // A transfer that finished or failed has already said what happened.
       closingRtc?.close();
@@ -149,54 +129,16 @@ export async function sendByPin(options: PinSendOptions): Promise<number> {
   };
 
   try {
-    // One Tor client for the whole anonymous transfer: its relay sockets carry
-    // the handshake, and if no direct route opens, the Tor fallback publishes
-    // its onion service on it too. Two would mean two bootstraps, minutes each.
-    const torProgress = createTorProgress();
-    let bootstrapOnScreen = true;
-    if (anonymous) {
-      transport = new AnonymousSignalingTransport({
-        bootstrap: () =>
-          bootstrapTor({
-            ...options.torOptions,
-            verbose: options.verbose,
-            say: (line) => {
-              torProgress.push(line);
-              if (bootstrapOnScreen && !isCancelled()) {
-                presenter.status(options.verbose ? `[tor] ${line}` : line);
-              }
-            },
-          }),
-      });
-    }
-
-    // The fallback, prepared from the start rather than once a receiver has
-    // turned up: the PIN on screen is a wait of its own it can run behind, so
-    // by the time a receiver has claimed and confirmed, the offer's relays are
-    // proven and the ring is ready. An anonymous transfer's fallback is the
-    // Tor one, unless the selection is more than it can carry; then it has
-    // none, and a dead direct route ends the transfer.
-    const fallbackKind: SendFallbackKind = anonymous
-      ? torFallbackRefusal(content)
-        ? 'none'
-        : 'anonymous'
-      : 'relay';
     fallback = startSenderFallback({
-      kind: fallbackKind,
+      fileSize: metadata.fileSize,
       host,
-      transport,
       isCancelled,
     });
     const preparedFallback = fallback;
 
     client = await openPinSignaling({
-      anonymous,
-      transport,
       isCancelled,
       report: (message) => presenter.status(message),
-      onTorUp: () => {
-        bootstrapOnScreen = false;
-      },
     });
     if (!client) return interrupted ?? 1;
     const nostr = client;
@@ -204,8 +146,7 @@ export async function sendByPin(options: PinSendOptions): Promise<number> {
     let shown = 0;
     rendezvous = startPinRendezvous({
       client: nostr,
-      pinKind,
-      relays,
+      relays: DEFAULT_RELAYS,
       isCancelled,
       onPin: (pin) => {
         shown += 1;
@@ -394,7 +335,6 @@ export async function sendByPin(options: PinSendOptions): Promise<number> {
       content,
       metadata,
       fallback: preparedFallback,
-      torProgress: transport ? torProgress : null,
       isCancelled,
       report,
       answerMismatchMessage: t({

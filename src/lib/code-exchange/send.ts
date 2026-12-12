@@ -23,11 +23,6 @@ import { formatFileSize } from '@/lib/file-utils';
 import { type Localized, t } from '@/lib/i18n';
 import { offerLanes } from '@/lib/lanes';
 import type { FileMetadata, TransferMetadata } from '@/lib/nostr';
-import {
-  ANONYMOUS_RELAY_CONNECTION_TIMEOUT_MS,
-  type AnonymousSignalingTransport,
-} from '@/lib/nostr/anonymous-transport';
-import { ANONYMOUS_SIGNALING_RELAYS } from '@/lib/nostr/relays';
 import { watchForReceiverHello } from '@/lib/nostr-file/hello-watch';
 import {
   deriveRelaySession,
@@ -47,17 +42,16 @@ import {
 } from '@/lib/nostr-file/upload';
 import { sendFileLive } from '@/lib/nostr-file/upload-live';
 import { sendFileOverLink } from '@/lib/p2p-transfer';
-import {
-  deriveOnionPassword,
-  serveOverAnonymousRelay,
-} from '@/lib/tor/code-relay';
 import { type TransferSource, wireEncodingFor } from '@/lib/transfer-source';
 import { type PeerConnectionClass, WebRTCConnection } from '@/lib/webrtc';
 import { getWebRTCConfig } from '@/lib/webrtc-config';
 import { lingerAfterSend } from './hang-up';
 import type { ExchangeHost } from './host';
-import { chunkBytesEstimate, readSourceFully } from './relay-source';
-import type { TorProgress } from './tor-progress';
+import {
+  chunkBytesEstimate,
+  fitsRelayLimit,
+  readSourceFully,
+} from './relay-source';
 
 /**
  * The sending half of a Code Exchange session, whichever way its two codes
@@ -87,7 +81,6 @@ export interface SendReport {
     | 'preparing'
     | 'discovering_relays'
     | 'uploading'
-    | 'waiting_for_receiver'
     | 'complete';
   message: string;
   progress?: { current: number; total: number };
@@ -103,9 +96,6 @@ export interface SendReport {
    */
   canDeferBackfill?: boolean;
 }
-
-/** Which data-path fallback an offer asks for. */
-export type SendFallbackKind = 'relay' | 'anonymous' | 'none';
 
 /** What the sender is doing while it resolves the offer's relays. */
 export type RelayResolvePhase =
@@ -144,24 +134,19 @@ export type OfferFallback =
        */
       replacements: Promise<string[]> | null;
     }
-  | { kind: 'anonymous'; relays: string[] }
   | { kind: 'none' };
 
 /**
  * The fallback, prepared behind the exchange from the moment a transfer
  * starts rather than once the direct route is known to be dead.
  *
- * For the clearnet fallback that is proving the control relays the offer
- * will name, then preparing the storage ring and sweeping the rest of the
- * relay population behind it for as long as the transfer lasts. For the Tor
- * fallback it is a pool on the transfer's Tor client, whose bootstrap is the
- * slow part and is already running. Nothing about the file is touched here.
+ * Prove the control relays the offer
+ * will name, then prepare the storage ring and sweep the rest of the
+ * relay population behind it for as long as the transfer lasts.
  */
 export interface SenderFallback {
   /** Carries the fallback's control channel; null when there is none. */
   readonly pool: TransferPool | null;
-  /** The Tor client behind the anonymous fallback. Borrowed, never closed. */
-  readonly transport: AnonymousSignalingTransport | null;
   /** What the offer can name once its relays are settled. Never rejects. */
   readonly settled: Promise<OfferFallback>;
   /** Where relay resolution is, or null once it has finished. */
@@ -181,16 +166,14 @@ export interface SenderFallback {
   deferBackfill(): void;
   /** Follow storage-ring preparation until the returned function is called. */
   followStorage(listener: (progress: UploadProgress) => void): () => void;
-  /** End the sweep and close the pool. The transport stays the caller's. */
+  /** End the sweep and close the pool. */
   close(): void;
 }
 
 export function startSenderFallback(opts: {
-  kind: SendFallbackKind;
-  /** Where the clearnet fallback's relay cache lives. */
+  fileSize: number;
+  /** Where the fallback's relay cache lives. */
   host: ExchangeHost;
-  /** Required for the anonymous fallback; ignored otherwise. */
-  transport?: AnonymousSignalingTransport | null;
   isCancelled: () => boolean;
 }): SenderFallback {
   let pool: TransferPool | null = null;
@@ -205,7 +188,6 @@ export function startSenderFallback(opts: {
   // Ends the storage preparation and the sweep behind it with the pool, so a
   // teardown never waits out a probe and never records itself as failures.
   const sweepAbort = new AbortController();
-  const transport = opts.kind === 'anonymous' ? (opts.transport ?? null) : null;
 
   const close = () => {
     sweepAbort.abort();
@@ -213,28 +195,8 @@ export function startSenderFallback(opts: {
     pool = null;
   };
 
-  let settled: Promise<OfferFallback>;
-  if (opts.kind === 'anonymous') {
-    if (!transport) {
-      throw new Error(
-        t({
-          en: 'The anonymous fallback needs a Tor client',
-          es: 'La alternativa anónima necesita un cliente de Tor',
-        }),
-      );
-    }
-    // Its control relays are a constant both sides hold, so there is nothing
-    // to prove or discover; what it needs instead is the Tor client, whose
-    // bootstrap is already running.
-    pool = createTransferPool({
-      websocketImplementation: transport.websocketImplementation,
-      connectionTimeoutMs: ANONYMOUS_RELAY_CONNECTION_TIMEOUT_MS,
-    });
-    settled = Promise.resolve({
-      kind: 'anonymous',
-      relays: [...ANONYMOUS_SIGNALING_RELAYS],
-    });
-  } else if (opts.kind === 'relay') {
+  const settled = (async (): Promise<OfferFallback> => {
+    if (!fitsRelayLimit(opts.fileSize)) return { kind: 'none' };
     // Robustness matches the storage transfer: the defaults are
     // control-probed, and a defunct default is replaced by a
     // full-size-proven discovered relay, not a weaker control-sized
@@ -254,67 +216,62 @@ export function startSenderFallback(opts: {
       resolveListener?.(next);
     };
     phase = 'probing_defaults';
-    settled = (async (): Promise<OfferFallback> => {
-      let selection: Awaited<ReturnType<typeof resolveTransferRelays>>;
-      try {
-        selection = await resolveTransferRelays(relayPool, storage, {
-          // A deferred backfill can outlive the transfer's teardown, which
-          // must not be recorded as relay failures.
-          isCancelled: () => sweepAbort.signal.aborted || opts.isCancelled(),
-          stats: createTransferStats('sender'),
-          onControlProgress: () => setPhase('probing_defaults'),
-          onUploadProgress: (p) =>
-            setPhase(
-              p.phase === 'discovering' ? 'discovering' : 'probing_discovered',
-            ),
-          onBackfill: (canDefer) => {
-            deferrable = canDefer;
-          },
-          backfillDeferred,
-        });
-      } catch {
-        resolving = false;
-        deferrable = false;
-        phase = null;
-        close();
-        return { kind: 'none' };
-      }
+    let selection: Awaited<ReturnType<typeof resolveTransferRelays>>;
+    try {
+      selection = await resolveTransferRelays(relayPool, storage, {
+        // A deferred backfill can outlive the transfer's teardown, which
+        // must not be recorded as relay failures.
+        isCancelled: () => sweepAbort.signal.aborted || opts.isCancelled(),
+        stats: createTransferStats('sender'),
+        onControlProgress: () => setPhase('probing_defaults'),
+        onUploadProgress: (p) =>
+          setPhase(
+            p.phase === 'discovering' ? 'discovering' : 'probing_discovered',
+          ),
+        onBackfill: (canDefer) => {
+          deferrable = canDefer;
+        },
+        backfillDeferred,
+      });
+    } catch {
       resolving = false;
       deferrable = false;
       phase = null;
-      // The control relays are settled; the storage ring is prepared in the
-      // background on the same pool and relay cache, since the offer does not
-      // depend on it. When control resolution already had to discover
-      // candidates to backfill a defunct default, the ring is probed from what
-      // it left unprobed instead of discovering again. Either way the sweep
-      // then keeps probing the rest of the population for as long as the
-      // transfer lasts, warming the shared cache and handing a failed direct
-      // attempt its ring ready-made.
-      return {
-        kind: 'relay',
+      close();
+      return { kind: 'none' };
+    }
+    resolving = false;
+    deferrable = false;
+    phase = null;
+    // The control relays are settled; the storage ring is prepared in the
+    // background on the same pool and relay cache, since the offer does not
+    // depend on it. When control resolution already had to discover
+    // candidates to backfill a defunct default, the ring is probed from what
+    // it left unprobed instead of discovering again. Either way the sweep
+    // then keeps probing the rest of the population for as long as the
+    // transfer lasts, warming the shared cache and handing a failed direct
+    // attempt its ring ready-made.
+    return {
+      kind: 'relay',
+      controlRelays: selection.controlRelays,
+      replacements: selection.replacements,
+      storage: prepareStorageRelays(relayPool, {
         controlRelays: selection.controlRelays,
-        replacements: selection.replacements,
-        storage: prepareStorageRelays(relayPool, {
-          controlRelays: selection.controlRelays,
-          storage,
-          stats: selection.stats,
-          discovered: selection.discovered,
-          controlReplacements: selection.replacements,
-          signal: sweepAbort.signal,
-          isCancelled: opts.isCancelled,
-          onProgress: (p) => storageListener?.(p),
-        }),
-      };
-    })();
-  } else {
-    settled = Promise.resolve({ kind: 'none' });
-  }
+        storage,
+        stats: selection.stats,
+        discovered: selection.discovered,
+        controlReplacements: selection.replacements,
+        signal: sweepAbort.signal,
+        isCancelled: opts.isCancelled,
+        onProgress: (p) => storageListener?.(p),
+      }),
+    };
+  })();
 
   return {
     get pool() {
       return pool;
     },
-    transport,
     settled,
     resolvePhase: () => phase,
     followResolve(listener) {
@@ -490,11 +447,9 @@ export async function createSenderOffer(opts: {
       mimeType: metadata.mimeType,
       publicKey: ecdhKeyPair.publicKeyBytes,
       salt,
-      ...(offerFallback.kind === 'anonymous'
-        ? { anonymous: true }
-        : offerFallback.kind === 'relay'
-          ? { relays: offerFallback.controlRelays }
-          : {}),
+      ...(offerFallback.kind === 'relay'
+        ? { relays: offerFallback.controlRelays }
+        : {}),
     });
 
     return {
@@ -595,10 +550,6 @@ const RELAY_FALLBACK_MESSAGE: Localized = {
   en: 'No direct connection — relaying the file through Nostr instead',
   es: 'No hay conexión directa — el archivo se retransmite por Nostr',
 };
-const TOR_FALLBACK_MESSAGE: Localized = {
-  en: 'No direct connection — relaying the file through Tor instead',
-  es: 'No hay conexión directa — el archivo se retransmite por Tor',
-};
 const SESSION_EXPIRED: Localized = {
   en: 'Session expired. Please start a new transfer.',
   es: 'La sesión caducó. Inicia una nueva transferencia.',
@@ -611,8 +562,6 @@ export interface CompleteSendOptions {
   content: TransferSource;
   metadata: TransferMetadata;
   fallback: SenderFallback;
-  /** The Tor client's progress, for the anonymous fallback. */
-  torProgress: TorProgress | null;
   isCancelled: () => boolean;
   report: (update: SendReport) => void;
   /** What to say when the response is not one to this offer. */
@@ -666,15 +615,7 @@ export async function completeSend(opts: CompleteSendOptions): Promise<void> {
     });
   }
 
-  // Which relays carry the fallback's control channel, or null when there is
-  // no fallback at all.
   const named = offer.fallback;
-  const fallbackRelays =
-    named.kind === 'relay'
-      ? named.controlRelays
-      : named.kind === 'anonymous'
-        ? named.relays
-        : null;
   const pool = fallback.pool;
 
   // With a fallback available, the relay session is derived now and the
@@ -685,17 +626,24 @@ export async function completeSend(opts: CompleteSendOptions): Promise<void> {
   // through the fallback.
   let relaySession: RelaySession | null = null;
   let helloWatch: ReturnType<typeof watchForReceiverHello> | null = null;
-  if (fallbackRelays !== null && pool) {
+  if (named.kind === 'relay' && pool && fitsRelayLimit(metadata.fileSize)) {
     relaySession = await deriveRelaySession(sharedSecretKey, salt);
     if (isCancelled()) {
       wipeBufferSource(relaySession.keyBytes);
       return;
     }
-    helloWatch = watchForReceiverHello(pool, fallbackRelays, relaySession, {
-      since: Math.floor(offer.createdAt / 1000),
-      expiresAt: Math.floor((offer.createdAt + TRANSFER_EXPIRATION_MS) / 1000),
-      ...(named.kind === 'relay' ? { stats: named.storage.stats } : {}),
-    });
+    helloWatch = watchForReceiverHello(
+      pool,
+      named.controlRelays,
+      relaySession,
+      {
+        since: Math.floor(offer.createdAt / 1000),
+        expiresAt: Math.floor(
+          (offer.createdAt + TRANSFER_EXPIRATION_MS) / 1000,
+        ),
+        stats: named.storage.stats,
+      },
+    );
   }
 
   let channel: DuplexChannel;
@@ -712,40 +660,27 @@ export async function completeSend(opts: CompleteSendOptions): Promise<void> {
     if (
       !(error instanceof P2PConnectionError) ||
       relaySession === null ||
-      fallbackRelays === null ||
+      named.kind !== 'relay' ||
       !pool ||
       isCancelled()
     ) {
       if (relaySession) wipeBufferSource(relaySession.keyBytes);
       throw error;
     }
-    if (content.estimatedSize > SLOW_TRANSPORT_MAX_BYTES) {
+    if (!fitsRelayLimit(content.estimatedSize)) {
       wipeBufferSource(relaySession.keyBytes);
       const limit = formatFileSize(SLOW_TRANSPORT_MAX_BYTES);
-      const via = named.kind === 'anonymous' ? 'Tor' : 'Nostr';
       throw new P2PConnectionError(
         t({
-          en: `${error.message}. The file is over ${limit}, so it cannot be relayed through ${via} either.`,
-          es: `${error.message}. El archivo supera ${limit}, así que tampoco se puede retransmitir por ${via}.`,
+          en: `${error.message}. The file is over ${limit}, so it cannot be relayed through Nostr either.`,
+          es: `${error.message}. El archivo supera ${limit}, así que tampoco se puede retransmitir por Nostr.`,
         }),
       );
     }
     rtc.close();
     // The fallback runs its own control channel; the hello has done its job.
     helloWatch?.close();
-    if (named.kind === 'anonymous' && fallback.transport) {
-      await anonymousFallback(
-        pool,
-        named.relays,
-        relaySession,
-        fallback.transport,
-      );
-    } else if (named.kind === 'relay') {
-      await relayFallback(pool, named, relaySession);
-    } else {
-      wipeBufferSource(relaySession.keyBytes);
-      throw error;
-    }
+    await relayFallback(pool, named, relaySession);
     return;
   } finally {
     helloWatch?.close();
@@ -798,122 +733,6 @@ export async function completeSend(opts: CompleteSendOptions): Promise<void> {
     await lingerAfterSend(channel, isCancelled);
   } finally {
     lanes.close();
-  }
-
-  /**
-   * The anonymous relay data path: the same session keys an encrypted control
-   * channel on the onion relay pool, and the file goes over a v3 onion
-   * service this tab publishes rather than to storage relays.
-   *
-   * Neither of the two values the Tor transport normally asks a person for
-   * is handed over: the password comes out of the ECDH secret on both sides,
-   * and the address — which cannot be derived — is announced on that control
-   * channel. Both happen here, after the response was accepted and verified,
-   * which is what keeps the service unreachable until then. See
-   * lib/tor/code-relay.ts.
-   */
-  async function anonymousFallback(
-    pool: TransferPool,
-    relays: string[],
-    session: RelaySession,
-    transport: AnonymousSignalingTransport,
-  ): Promise<void> {
-    const relayState = {
-      contentType: 'file' as const,
-      fileMetadata,
-      currentRelays: relays,
-    };
-    const torStatus = (message: string) =>
-      report({
-        status: 'connecting',
-        message: `${t(TOR_FALLBACK_MESSAGE)}. ${message}`,
-        ...relayState,
-      });
-    torStatus(
-      opts.torProgress?.latest() ||
-        t({
-          en: 'Starting the Tor client...',
-          es: 'Iniciando el cliente de Tor...',
-        }),
-    );
-    // The bootstrap has been running behind the exchange; this is only the
-    // wait for whatever is left of it, and its own progress is the
-    // transfer's now that there is nothing else on screen — a cold start is
-    // minutes, and one frozen line for all of them reads as a hang.
-    const unfollow = opts.torProgress?.follow((message) => {
-      if (!isCancelled()) torStatus(message);
-    });
-    let client: Awaited<ReturnType<typeof transport.torClient>>;
-    try {
-      client = await transport.torClient();
-    } catch (error) {
-      // A bootstrap that never finished handed the session on to nothing, so
-      // these bytes die here rather than riding the throw out to a catch that
-      // only reports it.
-      wipeBufferSource(session.keyBytes);
-      throw error;
-    } finally {
-      unfollow?.();
-    }
-    if (isCancelled()) {
-      wipeBufferSource(session.keyBytes);
-      return;
-    }
-
-    try {
-      await serveOverAnonymousRelay({
-        client,
-        pool,
-        relays,
-        session,
-        since: Math.floor(offer.createdAt / 1000),
-        expiresAt: Math.floor(
-          (offer.createdAt + TRANSFER_EXPIRATION_MS) / 1000,
-        ),
-        password: await deriveOnionPassword(sharedSecretKey, salt),
-        content,
-        metadata: {
-          contentType: 'file',
-          fileName,
-          fileSize,
-          mimeType,
-        },
-        fileMetadata,
-        isCancelled,
-        onStatus: (message) => {
-          if (isCancelled()) return;
-          report({
-            status: 'waiting_for_receiver',
-            message: `${t(TOR_FALLBACK_MESSAGE)}. ${message}`,
-            ...relayState,
-          });
-        },
-        onProgress: (current, total, message) => {
-          if (isCancelled()) return;
-          report({
-            status: 'uploading',
-            message,
-            progress: { current, total },
-            ...relayState,
-          });
-        },
-      });
-    } finally {
-      // Nothing downstream took ownership of these: the control key was
-      // derived from them and the file key came from the handshake.
-      wipeBufferSource(session.keyBytes);
-    }
-
-    if (isCancelled()) return;
-    report({
-      status: 'complete',
-      message: t({
-        en: 'File sent through Tor!',
-        es: '¡Archivo enviado a través de Tor!',
-      }),
-      contentType: 'file',
-      fileMetadata,
-    });
   }
 
   /**

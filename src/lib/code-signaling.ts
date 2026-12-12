@@ -3,6 +3,7 @@ import { ANSWER_CONFIRMATION_BYTES } from './crypto/constants';
 import { normalizeRelayUrl } from './nostr/relays';
 import {
   CONTROL_RELAY_COUNT,
+  MAX_RELAY_URL_LENGTH,
   MIN_CONTROL_RELAYS,
 } from './nostr-file/constants';
 
@@ -95,21 +96,6 @@ export interface SignalingPayload {
    * the answer goes back by QR or copy/paste, never over these relays.
    */
   relays?: string[];
-  /**
-   * Offer-only, and only ever `true`: this transfer's fallback runs inside
-   * Tor rather than on the clearnet — the control channel on the onion relay
-   * pool both sides already hold, and the file over an onion service the
-   * sending tab publishes. It never travels with a `relays` list, because the
-   * pool is a constant on both sides and no clearnet relay takes part.
-   *
-   * It is the sender's switch, carried here because the receiving page has
-   * nothing to turn on: the offer is what tells it which fallback to prepare
-   * for, and which one to spend a Tor bootstrap on. Editing the flag in
-   * transit does not go unnoticed — the answer's confirmation tag is bound to
-   * a digest of the offer container, so the sender refuses a response built
-   * on an offer that is not the one it made.
-   */
-  anon?: true;
 }
 
 /** Offer-side validation of the relay list the receiver is asked to use. */
@@ -117,7 +103,8 @@ export function normalizeOfferRelays(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length > OFFER_RELAY_COUNT) return null;
   const relays: string[] = [];
   for (const entry of value) {
-    if (typeof entry !== 'string' || entry.length >= 200) return null;
+    if (typeof entry !== 'string' || entry.length > MAX_RELAY_URL_LENGTH)
+      return null;
     const normalized = normalizeRelayUrl(entry);
     if (normalized === null || relays.includes(normalized)) return null;
     relays.push(normalized);
@@ -133,11 +120,6 @@ export function normalizeOfferRelays(value: unknown): string[] | null {
 export function relaysFromOffer(payload: SignalingPayload): string[] | null {
   if (payload.type !== 'offer' || payload.relays === undefined) return null;
   return normalizeOfferRelays(payload.relays);
-}
-
-/** Whether this offer asks for the Tor fallback rather than the clearnet one. */
-export function isAnonymousOffer(payload: SignalingPayload): boolean {
-  return payload.type === 'offer' && payload.anon === true;
 }
 
 function uint8ArrayToBase64(bytes: Uint8Array): string {
@@ -322,7 +304,8 @@ export function isValidSignalingPayload(
   if (!Number.isFinite(p.createdAt)) return false;
   if (!isValidPublicKeyArray(p.publicKey)) return false;
   if (!isValidConfirmField(p)) return false;
-  if (!isValidAnonField(p)) return false;
+  // Never treat an offer requesting private routing as an ordinary exchange.
+  if ('anon' in p) return false;
   if (!isValidOfferOnlyFields(p)) return false;
   return isValidRelaysField(p);
 }
@@ -343,16 +326,6 @@ function isValidOfferOnlyFields(p: Record<string, unknown>): boolean {
 }
 
 /**
- * The anonymous-fallback flag is offer-only and one-valued: `false` would be
- * an offer that says which fallback it is not, which nothing writes and
- * nothing should read, so it is malformed rather than quietly ordinary.
- */
-function isValidAnonField(p: Record<string, unknown>): boolean {
-  if (p.anon === undefined) return true;
-  return p.type === 'offer' && p.anon === true;
-}
-
-/**
  * The confirmation tag is answer-only and mandatory there: an answer without
  * one cannot be checked against the offer, so it is malformed rather than
  * merely unverified. An offer carrying one is malformed too — there is nothing
@@ -370,9 +343,6 @@ function isValidConfirmField(p: Record<string, unknown>): boolean {
 function isValidRelaysField(p: Record<string, unknown>): boolean {
   if (p.relays === undefined) return true;
   if (p.type !== 'offer') return false;
-  // The two fallbacks are alternatives, and only the clearnet one names its
-  // relays. An offer carrying both would be asking the receiver to pick.
-  if (p.anon !== undefined) return false;
   return normalizeOfferRelays(p.relays) !== null;
 }
 
@@ -410,11 +380,6 @@ export function generateMutualOfferBinary(
     salt: Uint8Array; // Salt for AES key derivation
     /** Omitted when no relay set was proven for the fallback. */
     relays?: string[];
-    /**
-     * The Tor fallback instead of the clearnet one. Mutually exclusive with
-     * `relays`: its relay pool is a constant both sides hold.
-     */
-    anonymous?: boolean;
   },
 ): Uint8Array {
   const payload: SignalingPayload = {
@@ -427,11 +392,7 @@ export function generateMutualOfferBinary(
     mimeType: metadata.mimeType,
     publicKey: Array.from(metadata.publicKey),
     salt: Array.from(metadata.salt),
-    ...(metadata.anonymous
-      ? { anon: true as const }
-      : metadata.relays
-        ? { relays: metadata.relays }
-        : {}),
+    ...(metadata.relays ? { relays: metadata.relays } : {}),
   };
 
   return encodeCodePayload(payload);

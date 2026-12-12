@@ -4,7 +4,7 @@ import {
   parseClipboardPayload,
   parseMutualPayload,
 } from './code-signaling';
-import { classifyPin, PIN_CHARSET, PIN_LENGTHS, type PinKind } from './crypto';
+import { isValidPin, PIN_CHARSET, PIN_LENGTH } from './crypto';
 import { extractOnionFromUrl, extractPinFromUrl } from './receive-link';
 import { parseOnionAddress } from './tor/onion-address';
 
@@ -18,12 +18,7 @@ import { parseOnionAddress } from './tor/onion-address';
  * separate secret and is asked for once the address is recognized.
  */
 export type ReceiveInput =
-  /**
-   * A PIN, typed, pasted, or scanned off a PIN link. `pinKind` is read off its
-   * length and decides which relay pool the sender is waiting on — there is
-   * nothing to ask the receiver about it.
-   */
-  | { kind: 'pin'; pin: string; pinKind: PinKind }
+  | { kind: 'pin'; pin: string }
   /** A complete PT01 offer container, as produced by Copy Data. */
   | { kind: 'offer'; payload: Uint8Array }
   /** One /r# chunk of an offer. Only the scanner can act on this. */
@@ -45,7 +40,7 @@ export type ReceiveInput =
 export function looksLikePin(text: string): boolean {
   const trimmed = text.trim();
   return (
-    Object.values(PIN_LENGTHS).includes(trimmed.length) &&
+    trimmed.length === PIN_LENGTH &&
     [...trimmed].every((char) => PIN_CHARSET.includes(char))
   );
 }
@@ -88,13 +83,10 @@ export function classifyReceiveText(text: string): ReceiveInput | null {
 
   const linkedPin = extractPinFromUrl(trimmed);
   if (linkedPin) {
-    // extractPinFromUrl already validated it, so the kind is decided.
-    const linkedKind = classifyPin(linkedPin);
-    if (linkedKind) return { kind: 'pin', pin: linkedPin, pinKind: linkedKind };
+    return { kind: 'pin', pin: linkedPin };
   }
 
-  const pinKind = classifyPin(trimmed);
-  if (pinKind) return { kind: 'pin', pin: trimmed, pinKind };
+  if (isValidPin(trimmed)) return { kind: 'pin', pin: trimmed };
 
   // extractOnionFromUrl already validated and canonicalized it.
   const linkedOnion = extractOnionFromUrl(trimmed);

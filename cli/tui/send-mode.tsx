@@ -19,14 +19,6 @@ import { theme } from './theme';
  * order and with the same names, so that what a person learns in one place
  * holds in the other.
  *
- * The cursor opens on Code Exchange, as the tab does. The two advanced options
- * the tab offers behind these modes are rows under the menu, each carrying
- * the key that changes it and a line saying what it does: what `--anonymous`
- * turns on — the whole handshake through Tor for a PIN, the fallback alone
- * for a code — and the bridge that `--bridge` chooses. They are rows rather
- * than key hints because the anonymous option is the one thing here somebody
- * has to decide before starting, and a hint along the bottom is read by
- * somebody who already knows it exists.
  */
 
 export type SendMode = 'pin' | 'code' | 'tor';
@@ -36,47 +28,9 @@ function isSendMode(value: unknown): value is SendMode {
   return value === 'pin' || value === 'code' || value === 'tor';
 }
 
-/**
- * Whether a mode has an anonymous option at all. The Tor mode is inside Tor
- * from end to end already, so there is nothing there for it to turn on.
- */
-function hasAnonymousOption(mode: SendMode): boolean {
-  return mode === 'pin' || mode === 'code';
-}
-
-/** What the option is called on the row it belongs to, as the tab calls it. */
-function anonymousLabel(mode: SendMode): string {
-  return mode === 'code'
-    ? t({
-        en: 'Anonymous signaling and relay (experimental)',
-        es: 'Señalización y relay anónimos (experimental)',
-      })
-    : t({
-        en: 'Anonymous signaling (experimental)',
-        es: 'Señalización anónima (experimental)',
-      });
-}
-
-/**
- * What the option does, said the same way in either state: this is the line
- * somebody reads to decide, so it cannot appear only once they have.
- */
-function anonymousHint(mode: SendMode): string {
-  return mode === 'code'
-    ? t({
-        en: 'No direct route? Relay the file over Tor instead. Slow; up to 100 MiB.',
-        es: '¿Sin ruta directa? El archivo pasa por Tor. Lento; hasta 100 MiB.',
-      })
-    : t({
-        en: 'Signaling over Tor, so relays never see an IP. Slow to start; longer PIN.',
-        es: 'Señalización por Tor: los relays nunca ven una IP. Tarda en arrancar; PIN más largo.',
-      });
-}
-
 export interface SendChoice {
   mode: SendMode;
   content: TransferSource;
-  anonymous: boolean;
   bridge: TorBridge;
 }
 
@@ -122,25 +76,13 @@ export function SendMode({
   const [failure, setFailure] = useState<string | null>(null);
   const [mode, setMode] = useState<SendMode>('code');
   const [refusal, setRefusal] = useState<string | null>(null);
-  // What the two keys set, read back when a transfer starts. A key and the
-  // Enter that starts the transfer can arrive in one terminal read, and state
-  // the key changed has not been committed by the time Enter is handled — the
-  // transfer would start on the setting the person just turned off. The state
-  // beside it is only what the screen draws.
-  const settings = useRef<{ anonymous: boolean; bridge: TorBridge }>({
-    anonymous: false,
-    bridge: DEFAULT_TOR_BRIDGE,
-  });
-  const [{ anonymous, bridge }, setShown] = useState(settings.current);
+  // The bridge key and Enter can arrive in the same terminal read.
+  const bridgeRef = useRef<TorBridge>(DEFAULT_TOR_BRIDGE);
+  const [bridge, setBridge] = useState(bridgeRef.current);
   // The highlighted row, for the same reason: an arrow key and the key after
   // it can arrive in one terminal read, and `mode` would still be the row the
   // person has already moved off.
   const highlighted = useRef<SendMode>('code');
-
-  const change = (next: Partial<typeof settings.current>) => {
-    settings.current = { ...settings.current, ...next };
-    setShown(settings.current);
-  };
 
   useEffect(() => {
     let current = true;
@@ -166,14 +108,10 @@ export function SendMode({
     }
     // Only where there is a row to see it on: a key that quietly changed a
     // setting the screen is not showing is a setting nobody chose.
-    if (key.name === 'a' && hasAnonymousOption(highlighted.current)) {
-      change({ anonymous: !settings.current.anonymous });
-    }
-    if (key.name === 'b') {
-      change({
-        bridge:
-          settings.current.bridge === 'websocket' ? 'webrtc' : 'websocket',
-      });
+    if (key.name === 'b' && highlighted.current === 'tor') {
+      bridgeRef.current =
+        bridgeRef.current === 'websocket' ? 'webrtc' : 'websocket';
+      setBridge(bridgeRef.current);
     }
   });
 
@@ -189,12 +127,11 @@ export function SendMode({
     onStart({
       mode: chosen,
       content: opened.source,
-      bridge: settings.current.bridge,
-      anonymous: hasAnonymousOption(chosen) && settings.current.anonymous,
+      bridge: bridgeRef.current,
     });
   };
 
-  const usesTor = mode === 'tor' || anonymous;
+  const usesTor = mode === 'tor';
   const caution =
     opened && mode === 'tor' ? torSendCaution(opened.source) : null;
 
@@ -261,18 +198,6 @@ export function SendMode({
         />
       </box>
       <Gap />
-      {hasAnonymousOption(mode) && (
-        <>
-          <text fg={anonymous ? theme.good : theme.heading}>
-            {`[${anonymous ? 'x' : ' '}] ${anonymousLabel(mode)}   ${
-              anonymous
-                ? t({ en: 'a to turn off', es: 'a para desactivar' })
-                : t({ en: 'a to turn on', es: 'a para activar' })
-            }`}
-          </text>
-          <Note>{anonymousHint(mode)}</Note>
-        </>
-      )}
       {usesTor && (
         <text fg={theme.heading}>
           {t({

@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n/locale-context';
 import { LocaleLink } from '@/i18n/locale-link';
-import { ANONYMOUS_PIN_LENGTH, PIN_LENGTH } from '@/lib/crypto';
+import { PIN_LENGTH } from '@/lib/crypto';
 import type { Localized } from '@/lib/i18n';
 import {
   classifyReceiveText,
@@ -208,7 +208,7 @@ export function ReceiveInput({
       setPinExpired(false);
       setValue('');
       if (result.kind === 'pin') {
-        onSubmit({ kind: 'pin', pin: result.pin, pinKind: result.pinKind });
+        onSubmit({ kind: 'pin', pin: result.pin });
       } else if (result.kind === 'onion') {
         onSubmit({ kind: 'onion', address: result.address });
       } else onSubmit({ kind: 'offer', payload: result.data });
@@ -317,12 +317,7 @@ export function ReceiveInput({
           {classified?.kind === 'pin' && (
             <p className="text-xs text-green-600 flex items-center">
               <CheckCircle2 className="h-3 w-3 mr-1" />
-              {classified.pinKind === 'anonymous'
-                ? t({
-                    en: 'PIN detected — the sender turned on anonymous signaling',
-                    es: 'PIN detectado: el emisor activó la señalización anónima',
-                  })
-                : t({ en: 'PIN detected', es: 'PIN detectado' })}
+              {t({ en: 'PIN detected', es: 'PIN detectado' })}
             </p>
           )}
           {classified?.kind === 'onion' && (
@@ -452,18 +447,6 @@ export function ReceiveInput({
                 </p>
                 <p>
                   <span className="font-medium text-foreground">
-                    A longer {ANONYMOUS_PIN_LENGTH}-character PIN
-                  </span>{' '}
-                  is the same exchange with anonymous signaling turned on at
-                  their end. The extra length is the signal: this page
-                  recognizes it and routes the handshake through Tor to the
-                  relays the sender is waiting on, so no Nostr relay sees either
-                  side's IP address. It asks you which Tor bridge to use and
-                  then takes a while to start. The file itself still arrives
-                  over a direct connection, which Tor does not cover.
-                </p>
-                <p>
-                  <span className="font-medium text-foreground">
                     A <code>.onion</code> address
                   </span>{' '}
                   means the sender published a Tor hidden service. Enter the
@@ -501,19 +484,6 @@ export function ReceiveInput({
                   transportan la negociación y el PIN la autentica; aquí aparece
                   un código de confirmación para que se lo leas, y no se envía
                   nada hasta que coincida.
-                </p>
-                <p>
-                  <span className="font-medium text-foreground">
-                    Un PIN más largo, de {ANONYMOUS_PIN_LENGTH} caracteres,
-                  </span>{' '}
-                  es el mismo intercambio con la señalización anónima activada
-                  en su extremo. La longitud adicional es la señal: esta página
-                  la reconoce y enruta la negociación a través de Tor hacia los
-                  relays en los que espera el emisor, así que ningún relay de
-                  Nostr ve la dirección IP de ninguno de los dos. Te pregunta
-                  qué puente de Tor usar y luego tarda un rato en arrancar. El
-                  archivo en sí sigue llegando por una conexión directa, que Tor
-                  no cubre.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">

@@ -1,7 +1,6 @@
 import type { SubmitEvent } from '@opentui/core';
 import { useKeyboard } from '@opentui/react';
 import { useState } from 'react';
-import { isAnonymousOffer, parseMutualPayload } from '@/lib/code-signaling';
 import { type Localized, t } from '@/lib/i18n';
 import {
   classifyReceiveText,
@@ -45,44 +44,11 @@ const INCOMPLETE: Localized = {
 };
 
 export type Accepted =
-  | { kind: 'pin'; pin: string; anonymous: boolean }
+  | { kind: 'pin'; pin: string }
   | { kind: 'offer'; code: string }
   | { kind: 'onion'; address: string };
 
-/**
- * Whether what is in the field will go through Tor. An onion address always
- * does. A PIN does when it is an anonymous one, which its length says. A code
- * does only when the sender chose the anonymous fallback, which the code says
- * itself — a plain one falls back through Nostr, or not at all, and never
- * starts Tor.
- */
-function needsTor(found: ReceiveInput | null): boolean {
-  if (found?.kind === 'onion') return true;
-  if (found?.kind === 'pin') return found.pinKind === 'anonymous';
-  if (found?.kind !== 'offer') return false;
-  const payload = parseMutualPayload(found.payload);
-  return payload !== null && isAnonymousOffer(payload);
-}
-
-/**
- * What Tor covers for what is in the field. The three differ, and saying so
- * wrongly would be worse than saying nothing: a PIN's handshake goes through
- * Tor and its file does not, a code's file does and only when no direct route
- * opens, and an onion address is Tor from end to end.
- */
-function torHint(found: ReceiveInput | null): string {
-  if (found?.kind === 'pin') {
-    return t({
-      en: 'Signaling over Tor, so relays never see an IP. Slow to start.',
-      es: 'Señalización por Tor: los relays nunca ven una IP. Tarda en arrancar.',
-    });
-  }
-  if (found?.kind === 'offer') {
-    return t({
-      en: 'No direct route? The file comes over Tor instead. Slow; up to 100 MiB.',
-      es: '¿Sin ruta directa? El archivo llega por Tor. Lento; hasta 100 MiB.',
-    });
-  }
+function torHint(): string {
   return t({
     en: "The file comes over Tor, from the sender's onion service. Slow to start.",
     es: 'El archivo llega por Tor, desde el servicio onion del emisor. Tarda en arrancar.',
@@ -92,23 +58,13 @@ function torHint(found: ReceiveInput | null): string {
 function describe(text: string, found: ReceiveInput | null): string | null {
   if (!text.trim()) return null;
   if (found?.kind === 'pin') {
-    return found.pinKind === 'anonymous'
-      ? t({
-          en: 'A PIN Exchange PIN · anonymous, so its handshake is over Tor',
-          es: 'Un PIN de Intercambio por PIN · anónimo: su negociación va por Tor',
-        })
-      : t({ en: 'A PIN Exchange PIN', es: 'Un PIN de Intercambio por PIN' });
+    return t({ en: 'A PIN Exchange PIN', es: 'Un PIN de Intercambio por PIN' });
   }
   if (found?.kind === 'offer') {
-    return needsTor(found)
-      ? t({
-          en: 'A Code Exchange code · anonymous, so its fallback is over Tor',
-          es: 'Un código de Intercambio por código · anónimo: su respaldo va por Tor',
-        })
-      : t({
-          en: 'A Code Exchange code',
-          es: 'Un código de Intercambio por código',
-        });
+    return t({
+      en: 'A Code Exchange code',
+      es: 'Un código de Intercambio por código',
+    });
   }
   if (found?.kind === 'onion') {
     return t({
@@ -154,7 +110,7 @@ export function ReceiveInputScreen({
 
   const found = classifyReceiveText(text);
   const reading = describe(text, found);
-  const tor = needsTor(found);
+  const tor = found?.kind === 'onion';
 
   // The submitted value rather than the state behind it: a paste and the Enter
   // after it can land in one frame, and the state would still be empty.
@@ -182,7 +138,6 @@ export function ReceiveInputScreen({
         onAccept({
           kind: 'pin',
           pin: found.pin,
-          anonymous: found.pinKind === 'anonymous',
         });
         return;
       case 'offer-chunk':
@@ -260,7 +215,7 @@ export function ReceiveInputScreen({
       <Gap />
       {tor && (
         <>
-          <Note>{torHint(found)}</Note>
+          <Note>{torHint()}</Note>
           <text fg={theme.heading}>
             {t({
               en: `Tor bridge: ${TOR_BRIDGE_LABELS[bridge]}   tab to change`,

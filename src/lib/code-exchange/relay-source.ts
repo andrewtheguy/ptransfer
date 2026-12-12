@@ -4,7 +4,10 @@ import { t } from '@/lib/i18n';
 import { NostrFileCancelledError } from '@/lib/nostr-file';
 import type { TransferSource } from '@/lib/transfer-source';
 
-/** Input handling for the Nostr relay fallback. */
+/** Both peers use the size advertised in the offer, including a ZIP's estimate. */
+export function fitsRelayLimit(fileSize: number): boolean {
+  return fileSize <= SLOW_TRANSPORT_MAX_BYTES;
+}
 
 export async function readSourceFully(
   source: TransferSource,

@@ -10,11 +10,6 @@ import {
 /**
  * The one question a tab that is about to reach the Tor network has to ask:
  * which Snowflake bridge it goes through.
- *
- * The Tor transfer mode and the anonymous options in PIN Exchange and Code
- * Exchange put this to the user on both the send and receive side. The
- * trade-off is the same every time, so the wording lives here once rather
- * than in six places that would drift apart.
  */
 
 const BRIDGE_DESCRIPTIONS: Record<TorBridge, Localized> = {

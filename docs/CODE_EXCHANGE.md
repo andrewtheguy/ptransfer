@@ -10,10 +10,7 @@ differs, because a terminal has no camera — the CLI copies and pastes text
 where the browser also offers QR; see [From a terminal](#from-a-terminal). The
 wire specification is [CODE_EXCHANGE_PROTOCOL.md](CODE_EXCHANGE_PROTOCOL.md).
 
-Two fallbacks exist: the **ordinary relay fallback** over public Nostr relays,
-and the **anonymous signaling and relay** option. A
-code that names no relays and carries no anonymous flag has neither, and a
-failed direct connection ends that transfer.
+An offer can name public Nostr relays for an automatic fallback. Without a relay list, the transfer requires a direct connection.
 
 ## What Code Exchange Is
 
@@ -24,7 +21,7 @@ connection data across by hand — using a **QR code**, **copy/paste**, or a mix
 
 The two methods run the same session underneath. PIN Exchange carries these very codes for
 you, sealed over its relays once you have typed the receiver's confirmation code, so it
-reaches the same direct connection and the same fallbacks described below. What Code
+reaches the same direct connection and the same fallback described below. What Code
 Exchange adds is doing without the relays for the handshake.
 The two methods are interchangeable at every step: either side can scan or paste, whichever
 is more convenient.
@@ -41,15 +38,7 @@ its buffer; the receiver checks that every chunk authenticated and the counts ma
 up. Nothing travels back, so whether the file arrived is for the two of you to confirm. A sender
 that gives up tells the receiver why; a receiver that gives up just hangs up.
 
-If a direct connection **cannot** be made — for example, a restrictive NAT or firewall on
-either end — an eligible transfer automatically attempts its selected fallback. The
-ordinary path uses public Nostr control and storage relays (see
-[Relay fallback](#relay-fallback-no-direct-connection)); the experimental **Anonymous
-signaling and relay** option uses onion-service Nostr relays for control and a temporary
-Tor onion service for the file. The fallback is capped at 100 MiB and remains
-best-effort. Once the sender has selected ordinary or anonymous Code Exchange there is
-no second switch to activate the fallback: it runs automatically after the direct route
-fails. This guide describes the **direct flow** unless it says otherwise.
+If a direct connection fails, both devices need internet to try the [Nostr relay fallback](#relay-fallback-no-direct-connection). It runs automatically for eligible files up to 100 MiB and depends on relay availability.
 
 ## When to Use This
 
@@ -57,8 +46,8 @@ Code Exchange is useful when:
 - You want to transfer files between two devices on the same local network without internet
   (with no internet, nothing but the two devices is involved — the relay step drops out on its own)
 - You prefer not to hand the rendezvous to a signaling server: neither the offer nor the
-  answer ever touches one. If direct WebRTC fails, the selected fallback may expose
-  encrypted coordination or file traffic to public Nostr relays or Tor infrastructure
+  answer ever touches one. If direct WebRTC fails, the relay fallback may expose
+  encrypted coordination or file traffic to public Nostr relays
 - The QR/clipboard offer is only obfuscated, while file data is encrypted after the exchange
 
 ## How It Works
@@ -71,14 +60,11 @@ The two devices swap two small pieces of connection data:
 Both can be transferred **either** as QR code(s) **or** as copied text — the other side
 can scan or paste, whichever is easier.
 
-An ordinary offer also names a few Nostr relays the sender proved while building it. They
-are not used for signaling: they become the encrypted control channel only if the direct
-connection fails, with separate discovered storage relays carrying the file pieces (the
-[relay fallback](#relay-fallback-no-direct-connection)). The sender checks its default
-relays in the background while the connection data is prepared, so that part costs no
-waiting; if some of them are down it looks for replacements first, and the offer code
-appears once it knows which relays to name. An anonymous offer names no clearnet relays;
-it carries an `anon` flag and both pages use the same fixed onion-relay pool instead.
+For files up to 100 MiB, the sender checks Nostr control relays while preparing
+the offer. The offer includes a relay list only if at least two pass verification.
+If too few pass, devices on the same LAN can still connect directly. The relays
+carry encrypted control messages for the [relay fallback](#relay-fallback-no-direct-connection).
+Separate storage relays carry the file pieces.
 
 > Because the relay fallback is keyed from the Code Exchange secret, treat the offer as
 > the secret for the whole transfer: anyone who obtains it before it expires can answer it
@@ -100,9 +86,8 @@ The signaling data carries what the two devices need to find and connect to each
 it as shareable only with your intended recipient. When the offer is reassembled from QR codes,
 it is error-checked (a CRC over the offer) before use — this only guards against a misread or
 garbled QR code and is **separate** from the file's cryptographic integrity, which is enforced
-on the direct path by per-chunk AES-GCM authentication. The ordinary Nostr data fallback
-uses per-piece AES-GCM plus a whole-file SHA-256 check instead; the anonymous fallback
-uses the Tor transport's authenticated 128 KiB chunks and completion checks.
+on the direct path by per-chunk AES-GCM authentication. The Nostr data fallback
+uses per-piece AES-GCM plus a whole-file SHA-256 check.
 
 ## Step-by-Step
 
@@ -110,11 +95,10 @@ uses the Tor transport's authenticated 128 KiB chunks and completion checks.
 
 1. Open the app and select your file(s)
 2. Under **Transfer mode**, select **Code Exchange**
-3. Click **Start Code Exchange**. In ordinary mode, if some default relays are
-   unreachable, the page says it is looking for others before the code appears — the
-   offer names whichever relays it settles on for the fallback. With **Anonymous
-   signaling and relay** selected under Advanced options, the page starts Tor in the
-   background instead
+3. Click **Start Code Exchange**. The sender may look for replacements if
+   default relays are unreachable. The code lists relays only if at least two
+   control relays pass verification. Otherwise, you can still exchange codes
+   and connect directly on a LAN.
 4. The sender's offer appears as **a grid of QR codes** (typically 2-4, labeled "1 of N"),
    with a **Copy Data** button beneath them
 5. Give the offer to the receiver by **either** method:
@@ -174,12 +158,9 @@ WebRTC connection — usually a restrictive NAT or firewall on both ends — the
 carry an eligible encrypted file (up to **100 MiB**) through public Nostr relays. This is
 the Code Exchange stand-in for TURN, but it can still fail if storage relays are
 insufficient or do not deliver the pieces. (This page describes the user-facing behavior;
-the technical design is in [NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md).) An advanced
-option moves this whole fallback into Tor instead — see
-[Anonymous Signaling and Relay](#anonymous-signaling-and-relay-experimental); the rest
-of this section describes the default.
+the technical design is in [NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md).)
 
-Once ordinary Code Exchange is selected, fallback activation is fully automatic and
+Once Code Exchange is selected, fallback activation is fully automatic and
 nothing changes about how you use the exchange:
 
 1. You run the normal offer/answer exchange above. Both sides then try to connect
@@ -207,18 +188,16 @@ Key points:
 - **No new key to share.** Unlike the file itself, the decryption key is never carried in
   a code — both sides derive it from the same secret the offer/answer exchange already
   established. Whoever could authentically deliver the offer can already decrypt.
-- **What decides whether the fallback is available:** only whether the offer named proven
-  relays (it does whenever the sender could reach a few when the offer was built). The
-  file must also be at or below 100 MiB.
-- **When it still fails:** the offer named no relays (none were reachable when it was
-  built), the file is over 100 MiB, or too few storage relays work. Then the transfer
-  fails and the app suggests the offline-QR app for side-by-side devices.
+- **Relay eligibility** requires at least two verified control relays in the offer
+  and a file of at most 100 MiB. Delivery can still fail if too few storage relays
+  work or a generated ZIP exceeds the limit. If the transfer fails, the app
+  suggests the offline-QR app for side-by-side devices.
 - **Forcing it for a test:** the receiver's response page has an **Advanced options >
   Simulate no direct connection** button, offered only where the relay path could
-  actually carry the file — the selected fallback is available and the file is at or
+  actually carry the file — the relay fallback is available and the file is at or
   below the 100 MiB cap. It drops the receiver's direct connection and builds the response
   again with none of its network routes in it, so the sender has nothing to connect to
-  and the file uses the selected fallback — the situation a device behind a hostile NAT
+  and the file uses the relay fallback — the situation a device behind a hostile NAT
   is in anyway. Nothing starts until the sender takes the response in, and **Go back to
   a direct connection** undoes it. Either way the connection is rebuilt from scratch —
   new key material and all, so that the `hello` the simulation left on the control
@@ -232,74 +211,6 @@ Key points:
 - Relays see only encrypted pieces, sizes, timing, and the small encrypted coordination
   messages — never the file name, contents, or the key. Signaling and storage use
   separate relays.
-
-## Anonymous Signaling and Relay (experimental)
-
-An **Advanced options** switch on the send tab, offered for Code Exchange only. It
-changes nothing about the exchange itself — the offer and the response are carried by
-hand either way, and no relay has ever carried them. What it moves is the
-[relay fallback](#relay-fallback-no-direct-connection), off the clearnet and into Tor:
-
-- The two pages coordinate over Nostr relays run as **onion services**, reached
-  through a Tor client inside the browser, rather than public clearnet relays. Same
-  pool and same rules as PIN Exchange's
-  [anonymous signaling](ANONYMOUS_SIGNALING.md).
-- The file itself travels through a **Tor onion service the sending tab publishes**,
-  over the transport specified in [TOR_TRANSPORT.md](TOR_TRANSPORT.md), rather than as
-  encrypted pieces on public Nostr storage relays.
-
-The sender turns it on and the offer says so, so the receiving page has nothing to
-turn on and nothing to agree in advance: it recognizes the flag in the code it was
-handed and asks one question of its own, which Snowflake bridge this device reaches
-Tor through. Answering it is what starts the bootstrap, and that happens as the code
-is taken in rather than once the direct route is known to be dead, because a
-bootstrap is the slow part and by then the sender is already waiting. The sending
-page does the same from the moment it shows the code, in the time the ordinary
-fallback spends probing relays — so **both devices reach the Tor network as soon as
-the exchange starts**, including on a transfer that then connects directly and never
-needs it. Bootstrapping publishes nothing: the onion service is established only
-after a response has been accepted. Each page picks its own bridge — the sender's
-under **Advanced options**, the receiver's as it takes the code in — and the two do
-not have to match, since they only ever meet inside the Tor network.
-
-**Both devices need internet for this option.** Ordinary Code Exchange connects two
-devices on the same network with no internet at all; this cannot, because Tor is
-reached over the network. A direct WebRTC connection is still attempted first,
-exactly as always, and it is still a direct connection — each peer sees the other's
-address, and STUN sees what it always sees. Tor covers only what happens when that
-route does not exist.
-
-Expect it to be slower than the ordinary fallback and to fail more often: it depends
-on a Tor bootstrap on both devices, on a small unmonitored pool of onion relays, and
-on an onion service surviving long enough to hand the file over. The 100 MiB cap is
-the same one the ordinary fallback has.
-
-### Nothing about the onion service is handed over
-
-The [Tor Onion Service](TOR_TRANSPORT.md) transfer mode shows its operator an
-`.onion` address and a one-time password to pass to the receiver. **Here neither is
-ever shown, typed, or carried in a code.**
-
-The password is not transmitted at all — it is derived on both devices from the same
-ECDH secret the offer/answer exchange already established, the secret the ordinary
-relay fallback keys its session from. It is derived key material rather than eleven
-typed characters, so the online-guessing bounds a human-length password needs do not
-apply to it. The onion address is the one thing that cannot be derived — an ephemeral
-service identity is minted by the Tor client — so it is announced to the receiver over
-the **encrypted control channel**, sealed under a key both sides derive from that same
-secret. Relays carry that message; they can neither read it nor act on it.
-
-That is also what preserves the property Code Exchange has and the Tor mode does not
-have to: **the service is unreachable until the sender takes the response in.** The
-sender cannot derive the shared secret before then — it needs the receiver's public
-key, which exists only inside the response — so up to that moment there is no address
-to announce and no password that would open the handshake. Someone who photographed
-the offer can still produce a response of their own, but it is a response built on
-their own key, and the sender only ever publishes to the response it accepted and
-checked (see
-[Responses are checked against your code](#the-returned-response-confirms-the-receiver-and-is-checked-against-your-code)).
-As everywhere else in Code Exchange, the offer remains the secret for the whole
-transfer, and the sender's own scan or paste remains the gate.
 
 ## From a terminal
 
@@ -322,9 +233,6 @@ ptransfer receive --code              # asks for the code, then prints the respo
 - **The sender only acts on a response to its own code.** A response that does
   not match is refused with the same check the tab makes, and the sender asks
   for the response again rather than ending the transfer.
-- **The fallback is the sender's to choose**, as in the tab: `send --code
-  --anonymous` asks for the Tor fallback, and a receiver handed such a code
-  starts Tor itself, over the bridge its own `--bridge` names.
 - **The file is saved under the sender's name** in the current directory or the
   folder `--out` names, and never over an existing file: a receiver whose name
   is taken refuses before it answers.
@@ -346,9 +254,7 @@ ptransfer receive --code              # asks for the code, then prints the respo
   to be on the same Wi-Fi or local network. With internet, STUN can help discover direct routes
   across different networks, but restrictive NAT or firewall rules can still prevent a connection.
   TURN relaying is not supported. When a direct route cannot be found, a file at or below
-  100 MiB can use the selected fallback: the [Nostr relay path](#relay-fallback-no-direct-connection)
-  when the ordinary offer named relays, or the Tor path when the experimental anonymous
-  option is selected. Both devices need internet for either fallback
+  100 MiB can use the [Nostr relay path](#relay-fallback-no-direct-connection) when the offer names relays and both devices have internet.
 - **Deployment path**: Host at domain root (for example `https://example.com`). Subpath
   deployments (for example `https://example.com/my-app`) can break scanned QR links
 
@@ -361,8 +267,8 @@ ptransfer receive --code              # asks for the code, then prints the respo
 | "Camera access denied" in-app | Allow camera permissions in your browser settings and reload the page. Or switch to the **Paste** tab and use copy/paste instead. |
 | Copy button does nothing | Some browsers block clipboard access. Use **Show text to copy manually** and select the text by hand. |
 | Pasted data is rejected | Make sure you copied the entire blob and pasted the matching piece (offer to the receiver, answer to the sender). |
-| Sender reports a failed connection after the answer arrived | The direct WebRTC route is blocked and the selected fallback was unavailable or also failed. In ordinary mode this can mean the offer named no relays or too few storage relays worked; in anonymous mode Tor or the onion relays may have failed. A file over 100 MiB cannot use either fallback. Start over on a network that allows a direct connection, or use the suggested offline-QR app. |
+| Sender reports a failed connection after the answer arrived | WebRTC failed and the offer named no relays, too few relays worked, or the file exceeded 100 MiB. Try a network that allows a direct connection. |
 | Transfer fails after the offer is collected (direct flow) | Both devices must have network connectivity to each other (same Wi-Fi, or both on the internet). |
 | Sender shows expired error | Generate a new offer by retrying the send flow. |
 | Sender times out after sending (direct flow) | Keep the receiver page open until it verifies the file and sends its final `done`. |
-| Relay fallback stalls or times out | Both devices need internet access to the selected Nostr or Tor infrastructure, not to each other. Both pages must stay open — a side that goes silent for a few minutes ends the transfer. Everything must finish within 1 hour of the exchange start; after that, start a new one. |
+| Relay fallback stalls or times out | Both devices need internet access to the public Nostr relays, not to each other. Both pages must stay open — a side that goes silent for a few minutes ends the transfer. Everything must finish within 1 hour of the exchange start; after that, start a new one. |

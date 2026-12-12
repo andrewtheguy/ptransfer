@@ -5,22 +5,13 @@ import { useCodeReceive } from '@/hooks/use-code-receive';
 import { usePinReceive } from '@/hooks/use-pin-receive';
 import { useTorReceive } from '@/hooks/use-tor-receive';
 import { useT } from '@/i18n/locale-context';
-import { isAnonymousOffer, parseMutualPayload } from '@/lib/code-signaling';
-import {
-  derivePakeSecret,
-  getPinLocator,
-  wipeBufferSource,
-} from '@/lib/crypto';
+import { derivePakeSecret, getPinLocator } from '@/lib/crypto';
 import { downloadFile } from '@/lib/download-file';
 import { formatFileSize, getMimeTypeDescription } from '@/lib/file-utils';
 import type { ReceiveInput as ReceiveInputValue } from '@/lib/receive-input';
 import { extractOnionFromUrl, extractPinFromUrl } from '@/lib/receive-link';
-import { DEFAULT_TOR_BRIDGE, type TorBridge } from '@/lib/tor/bridge';
+import type { TorBridge } from '@/lib/tor/bridge';
 import type { PinKeyMaterial } from '@/lib/types';
-import {
-  AnonymousReceiveForm,
-  type AnonymousReceiveMode,
-} from './anonymous-receive-form';
 import { AnswerReturn } from './answer-return';
 import { ConfirmationCodeDisplay } from './confirmation-code-display';
 import { ReceiveInput } from './receive-input';
@@ -67,18 +58,8 @@ export function ReceiveTab() {
   // state of their own to report through.
   const [startError, setStartError] = useState<string | null>(null);
   // Held from the moment the box hands the offer over until the hook arms its
-  // offer step — which, for an anonymous offer, is after the bridge question.
+  // offer step.
   const pendingOfferRef = useRef<Uint8Array | null>(null);
-  // An anonymous PIN's key material, held while the bridge question is
-  // answered. The PIN string itself is already gone by then — it is turned
-  // into these two values the moment the box hands it over, so nothing is
-  // parked here that the transfer would not have held anyway.
-  const pendingPinRef = useRef<PinKeyMaterial | null>(null);
-  // Which exchange the bridge question on screen belongs to, or null when it
-  // is not being asked. Separate from the refs above because they must not
-  // drive rendering and PIN material must not reach the render tree.
-  const [anonymousBridgeFor, setAnonymousBridgeFor] =
-    useState<AnonymousReceiveMode | null>(null);
   // The onion address recognized in the box, while its password is asked for.
   const [torAddress, setTorAddress] = useState<string | null>(null);
 
@@ -108,32 +89,10 @@ export function ReceiveTab() {
       ? codeContent
       : pinContent;
 
-  // Takes the bridge question off screen unanswered. A PIN parked for it still
-  // holds a PAKE scalar; the hook would have wiped it, so this stands in for
-  // the hook. A parked offer holds nothing secret, and the callers drop it.
-  const dismissBridgeQuestion = useCallback(() => {
-    const material = pendingPinRef.current;
-    pendingPinRef.current = null;
-    setAnonymousBridgeFor(null);
-    if (material) wipeBufferSource(material.pakeSecret);
-  }, []);
-
-  // Leaving the page with the bridge question still on screen abandons that
-  // material too, and nothing else would ever reach it. State is deliberately
-  // untouched here: the component is going away, so only the wipe matters.
-  useEffect(
-    () => () => {
-      const material = pendingPinRef.current;
-      pendingPinRef.current = null;
-      if (material) wipeBufferSource(material.pakeSecret);
-    },
-    [],
-  );
-
   const startPinReceive = useCallback(
-    async (material: PinKeyMaterial, bridge: TorBridge, anonymous: boolean) => {
+    async (material: PinKeyMaterial) => {
       try {
-        await receive(material, { anonymous, bridge });
+        await receive(material);
       } catch (err) {
         // receive() reports its own failures through state; reaching here
         // means the transfer never started, so hand the box back.
@@ -178,14 +137,7 @@ export function ReceiveTab() {
           );
           return;
         }
-        if (input.pinKind === 'anonymous') {
-          // Nothing starts yet: bootstrapping Tor costs minutes, so which
-          // bridge to spend them on is asked first.
-          pendingPinRef.current = material;
-          setAnonymousBridgeFor('pin');
-          return;
-        }
-        await startPinReceive(material, DEFAULT_TOR_BRIDGE, false);
+        await startPinReceive(material);
         return;
       }
 
@@ -199,18 +151,8 @@ export function ReceiveTab() {
 
       if (input.kind === 'offer') {
         pendingOfferRef.current = input.payload;
-        // An offer that asks for the anonymous fallback starts bootstrapping
-        // Tor as soon as the hook takes it in, so which bridge to spend those
-        // minutes on is asked first — exactly as an anonymous PIN does. A
-        // container that will not parse is handed over anyway: rejecting it is
-        // the hook's job, and it has a state to report the failure in.
-        const parsed = parseMutualPayload(input.payload);
-        if (parsed && isAnonymousOffer(parsed)) {
-          setAnonymousBridgeFor('code');
-          return;
-        }
         setRoute('code');
-        startReceive({ bridge: DEFAULT_TOR_BRIDGE });
+        startReceive();
       }
       // 'offer-chunk' never reaches here: the scanner reassembles chunks, and
       // the paste box redirects a single chunk link to the Scan tab.
@@ -229,25 +171,6 @@ export function ReceiveTab() {
     void submitOffer(payload);
   }, [route, codeState.status, submitOffer]);
 
-  const handleAnonymousBridge = useCallback(
-    (bridge: TorBridge) => {
-      const mode = anonymousBridgeFor;
-      setAnonymousBridgeFor(null);
-      if (mode === 'code') {
-        // The offer is already parked; the effect below hands it over once
-        // the hook has armed its offer step.
-        setRoute('code');
-        startReceive({ bridge });
-        return;
-      }
-      const material = pendingPinRef.current;
-      if (!material) return;
-      pendingPinRef.current = null;
-      void startPinReceive(material, bridge, true);
-    },
-    [anonymousBridgeFor, startPinReceive, startReceive],
-  );
-
   const handleTorPassword = useCallback(
     (password: string, bridge: TorBridge) => {
       if (!torAddress) return;
@@ -261,36 +184,20 @@ export function ReceiveTab() {
     else if (isCodeExchange) cancelCode();
     else cancelPin();
     pendingOfferRef.current = null;
-    dismissBridgeQuestion();
     setTorAddress(null);
     setRoute('none');
     setStartError(null);
-  }, [
-    isTor,
-    isCodeExchange,
-    cancelTor,
-    cancelCode,
-    cancelPin,
-    dismissBridgeQuestion,
-  ]);
+  }, [isTor, isCodeExchange, cancelTor, cancelCode, cancelPin]);
 
   const handleReset = useCallback(() => {
     if (isTor) resetTor();
     else if (isCodeExchange) resetCode();
     else resetPin();
     pendingOfferRef.current = null;
-    dismissBridgeQuestion();
     setTorAddress(null);
     setRoute('none');
     setStartError(null);
-  }, [
-    isTor,
-    isCodeExchange,
-    resetTor,
-    resetCode,
-    resetPin,
-    dismissBridgeQuestion,
-  ]);
+  }, [isTor, isCodeExchange, resetTor, resetCode, resetPin]);
 
   const handleDownload = useCallback(() => {
     if (receivedContent) {
@@ -316,13 +223,7 @@ export function ReceiveTab() {
 
   return (
     <div className="space-y-4 pt-4">
-      {anonymousBridgeFor && state.status === 'idle' ? (
-        <AnonymousReceiveForm
-          mode={anonymousBridgeFor}
-          onSubmit={handleAnonymousBridge}
-          onCancel={handleCancel}
-        />
-      ) : isTor && torAddress && state.status === 'idle' ? (
+      {isTor && torAddress && state.status === 'idle' ? (
         <TorReceiveForm
           address={torAddress}
           onSubmit={handleTorPassword}
@@ -367,12 +268,6 @@ export function ReceiveTab() {
               simulateNoDirect={codeState.simulateNoDirect}
               onSimulateNoDirectChange={setSimulateNoDirect}
               directRouteDead={codeState.directRouteDead}
-              fallbackName={
-                codeState.anonymousFallback
-                  ? 'Tor'
-                  : t({ en: 'the Nostr relays', es: 'los relays de Nostr' })
-              }
-              torStatus={codeState.torStatus}
             />
           )}
 

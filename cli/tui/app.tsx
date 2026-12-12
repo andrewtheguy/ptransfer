@@ -102,10 +102,7 @@ export function App({ onExit }: { onExit(status: number): void }) {
     const torOptions = torOptionsFor(choice.bridge);
     const common = {
       content: choice.content,
-      anonymous: choice.anonymous,
-      torOptions,
       cacheDir: defaultCacheDir(),
-      verbose: false,
     };
     const running: Running =
       choice.mode === 'pin'
@@ -162,9 +159,7 @@ export function App({ onExit }: { onExit(status: number): void }) {
             receiveByPin({
               folder: into,
               simulateNoDirect: false,
-              torOptions,
               cacheDir: defaultCacheDir(),
-              verbose: false,
               presenter,
             }),
         },
@@ -184,9 +179,7 @@ export function App({ onExit }: { onExit(status: number): void }) {
             receiveByCode({
               folder: into,
               simulateNoDirect: false,
-              torOptions,
               cacheDir: defaultCacheDir(),
-              verbose: false,
               presenter,
             }),
         },

@@ -79,7 +79,6 @@ describe('PIN Exchange across protocol versions', () => {
     });
     const session = startPinRendezvous({
       client: relay.client,
-      pinKind: 'standard',
       relays: [],
       isCancelled: () => false,
       onPin: (pin) => shown(pin),
@@ -150,7 +149,7 @@ describe('PIN Exchange across protocol versions', () => {
 
   it('the receiver refuses a rendezvous from a sender that sends no version', async () => {
     const relay = memoryRelay();
-    const pin = generatePin('standard');
+    const pin = generatePin();
     const bucket = getPinBucket();
     const sender = generateEphemeralKeys();
     const transferId = generateTransferId();

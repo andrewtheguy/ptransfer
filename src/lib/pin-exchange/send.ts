@@ -17,7 +17,6 @@ import {
   normalizeCrockfordBase32,
   PIN_ROTATION_MS,
   PIN_WAIT_TIMEOUT_MS,
-  type PinKind,
   startPake,
   wipeBufferSource,
 } from '@/lib/crypto';
@@ -132,14 +131,8 @@ export interface VerifiedClaim {
 }
 
 export interface PinRendezvousOptions {
-  /** The signaling client, already connected to this PIN kind's pool. */
+  /** The signaling client, already connected to the signaling relays. */
   client: NostrClient;
-  /**
-   * Which kind of PIN to mint. Its length is the only thing that tells the
-   * receiver which relay pool to look on, so it and the client's pool are
-   * decided together and never separately.
-   */
-  pinKind: PinKind;
   /** The relay list the rendezvous names, which is the client's own. */
   relays: readonly string[];
   isCancelled: () => boolean;
@@ -191,7 +184,7 @@ export interface PinRendezvous {
 export function startPinRendezvous(
   options: PinRendezvousOptions,
 ): PinRendezvous {
-  const { client, pinKind, relays, isCancelled, onPin } = options;
+  const { client, relays, isCancelled, onPin } = options;
 
   // Per-transfer credentials for the handshake: public salt (HKDF input for
   // the session keys) and an ephemeral Nostr identity. The PIN authenticates
@@ -257,7 +250,7 @@ export function startPinRendezvous(
 
   const publishRendezvous = async () => {
     const epoch = pinEpoch;
-    const newPin = generatePin(pinKind);
+    const newPin = generatePin();
     const bucket = getPinBucket();
     const [hint, pakeSecret] = await Promise.all([
       computePinHintFromLocator(getPinLocator(newPin), bucket),

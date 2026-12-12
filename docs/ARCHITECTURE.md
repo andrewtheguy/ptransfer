@@ -2,7 +2,7 @@
 
 ## Overview
 
-pTransfer is a browser-based encrypted file and folder transfer application. Its two WebRTC-based modes run the same session — a Code Exchange offer and answer — and differ in how those two codes travel: Code Exchange hands them over by QR or copy/paste, and PIN Exchange carries them over Nostr, sealed under a rotating-PIN-driven SPAKE2 password-authenticated key exchange. Both prefer direct P2P transfer over WebRTC, and both can instead carry files up to 100 MiB over the offer's selected fallback when a direct connection cannot be established: public Nostr storage relays ordinarily, or a temporary Tor onion service when the transfer is anonymous (Code Exchange's anonymous option, or PIN Exchange's anonymous signaling). In both modes the content-encryption key comes from the ephemeral ECDH exchange inside the codes, authenticated by the path the codes took — a person's hand, or the PAKE-sealed channel behind the confirmation code. A third mode publishes a v3 onion service and carries the transfer through Tor without a WebRTC connection between the devices; it is specified in [TOR_TRANSPORT.md](TOR_TRANSPORT.md).
+pTransfer is a browser-based encrypted file and folder transfer application. Its two WebRTC-based modes run the same session — a Code Exchange offer and answer — and differ in how those two codes travel: Code Exchange hands them over by QR or copy/paste, and PIN Exchange carries them over Nostr, sealed under a rotating-PIN-driven SPAKE2 password-authenticated key exchange. Both prefer direct P2P transfer over WebRTC, and both can instead carry files up to 100 MiB through public Nostr storage relays if direct delivery fails and the offer names relays. In both modes the content-encryption key comes from the ephemeral ECDH exchange inside the codes, authenticated by the path the codes took — a person's hand, or the PAKE-sealed channel behind the confirmation code. A third mode publishes a v3 onion service and carries the transfer through Tor without a WebRTC connection between the devices; it is specified in [TOR_TRANSPORT.md](TOR_TRANSPORT.md).
 
 ## Hosts
 
@@ -14,8 +14,7 @@ beside this one specify what that code does:
 [INTEROP_PROTOCOL.md](INTEROP_PROTOCOL.md),
 [CODE_EXCHANGE_PROTOCOL.md](CODE_EXCHANGE_PROTOCOL.md),
 [TOR_TRANSPORT.md](TOR_TRANSPORT.md), and
-[ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md), with the ordinary fallback
-specified downstream in [NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md). Everything
+[NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md). Everything
 else in this document describes browser-app behavior.
 
 The CLI's platform seam is small: a WebRTC peer connection (node-datachannel,
@@ -46,21 +45,19 @@ These describe the present implementation rather than permanent product
 principles. They may change as transports evolve without changing the two
 constraints above.
 
-1. **Direct First, Selected Relay Fallback**: Both WebRTC-based modes try a direct data channel. If it fails, either can use the one fallback its offer selected when the payload is no larger than 100 MiB: the Nostr file-relay protocol in ordinary offers, or the Tor-backed anonymous relay path when the offer carries `anon: true`. An anonymous PIN's offer always asks for the Tor one.
+1. **Direct WebRTC first**. Both exchanges can fall back to public Nostr relays when the offer names relays and the payload is at most 100 MiB.
 2. **Single Transfer Protocol**: `src/lib/p2p-transfer.ts` is the only file-transfer implementation used once a WebRTC data channel or a Tor stream is open. Every mode uses its one-way protocol: 128 KiB AES-GCM chunks as fast as the transport takes them, an `end` with the chunk and byte counts, and an `abort` the sender sends with its reason; the receiver verifies on its own and hangs up.
 3. **One Code Exchange Session**: `src/lib/code-exchange/` is the session both WebRTC modes run — the key pair and WebRTC offer, the fallback prepared behind the exchange, the direct attempt, and the fallback that replaces it. The two modes' hooks differ only in how the codes travel and what gates them.
-4. **Separate Relay Transfer Paths**: `src/lib/nostr-file/` implements the ordinary Code Exchange fallback: whole-payload deflate at the fastest level for single files (identity for generated ZIPs and for files whose format is compressed already, such as audio and video), 48 KiB payload chunks, AES-256-GCM, Z85, an encrypted control channel, and a whole-file SHA-256 check. `src/lib/tor/code-relay.ts` implements the anonymous variant: onion-service Nostr relays carry its encrypted control channel and the sender's temporary onion service carries the file using the shared Tor transfer protocol.
-5. **Bounded Receive Storage**: Direct receivers append authenticated chunks in reliable data-channel order to an adaptive sink: memory through 100 MiB, then OPFS. Both relay fallbacks are capped at 100 MiB. The Nostr fallback materializes its payload in memory while hashing, compressing, assembling, and verifying it; the Tor receiver streams into a bounded in-memory sink.
-6. **Method-Specific Carriage**: PIN Exchange uses Nostr for its PAKE handshake and then carries the offer and answer sealed over it. Code Exchange hand-carries both. An ordinary offer may name the public relays used as the fallback's encrypted control channel; an anonymous offer instead carries `anon: true` and uses the fixed onion-relay pool.
+4. **Nostr file relay**: `src/lib/nostr-file/` implements the Code Exchange fallback: whole-payload deflate at the fastest level for single files (identity for generated ZIPs and for files whose format is compressed already, such as audio and video), 48 KiB payload chunks, AES-256-GCM, Z85, an encrypted control channel, and a whole-file SHA-256 check.
+5. **Bounded Receive Storage**: Direct receivers append authenticated chunks in reliable data-channel order to an adaptive sink: memory through 100 MiB, then OPFS. The Nostr fallback and Tor mode are capped at 100 MiB. The Nostr fallback materializes its payload in memory while hashing, compressing, assembling, and verifying it; the Tor receiver streams into a bounded in-memory sink.
+6. **Method-Specific Carriage**: PIN Exchange uses Nostr for its PAKE handshake and then carries the offer and answer sealed over it. Code Exchange hand-carries both. An offer may name the public relays used as the fallback's encrypted control channel.
 7. **PIN Locates and Authenticates via PAKE (PIN Exchange)**: A rotating 12-character, case-sensitive letters-and-digits PIN locates the sender's rendezvous event and drives a SPAKE2 (RFC 9382, P-256) password-authenticated key exchange. The key that seals the carried codes is an HKDF derivation off the SPAKE2 shared secret — which mixes fresh ephemeral scalars from both sides — and the content key comes from the ECDH exchange inside those codes, so nothing published to relays can test a PIN guess offline, and a PIN recovered after the fact decrypts nothing.
 
 ## Signaling Methods
 
 > [!NOTE]
 > PIN Exchange and the shared data-channel transfer layer are specified by
-> [INTEROP_PROTOCOL.md](INTEROP_PROTOCOL.md); Code Exchange and its anonymous
-> fallback by [CODE_EXCHANGE_PROTOCOL.md](CODE_EXCHANGE_PROTOCOL.md); and the
-> clearnet Nostr file relay by [NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md).
+> [INTEROP_PROTOCOL.md](INTEROP_PROTOCOL.md). [CODE_EXCHANGE_PROTOCOL.md](CODE_EXCHANGE_PROTOCOL.md) specifies Code Exchange and [NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md) specifies the fallback.
 > This document is the design rationale for all of it.
 
 The send tab and terminal menu select **Code Exchange** by default. The sender shares an offer and the receiver returns an answer by QR or copy and paste. If the devices cannot exchange codes both ways, **PIN Exchange** adds a PIN-authenticated handshake over Nostr. Relays carry the encrypted offer and answer, then the same Code Exchange session handles the file and any fallback. The receive page infers the mode from what the receiver types, pastes or scans.
@@ -71,24 +68,17 @@ The table below compares the two WebRTC-based modes. The third — **Tor Onion S
 |---------|---------------------------------------|-----------------|
 | Signaling path | Offer and answer both by QR/copy-paste; the sender scans or pastes the answer | Decentralized relays: the PAKE handshake, then the offer and answer sealed over it |
 | ICE servers | STUN only (Google + Cloudflare); no TURN | STUN only (Google + Cloudflare); no TURN |
-| File transport | Direct WebRTC first; automatic selected fallback up to 100 MiB when available: Nostr storage relays ordinarily, or Tor with the anonymous option | Direct WebRTC first; automatic selected fallback up to 100 MiB when available: Nostr storage relays ordinarily, or Tor with anonymous signaling |
-| Privacy | Offer and answer are only obfuscated and must be delivered authentically; both fallbacks encrypt the file, and the anonymous fallback keeps its control and file paths inside Tor | Public rendezvous routing record; handshake and carried codes sealed after PAKE. Optional anonymous signaling hides both devices' IP addresses from the Nostr relays and keeps its fallback inside Tor, but never hides them from a direct WebRTC peer |
+| File transport | Direct WebRTC, with Nostr fallback up to 100 MiB | Same |
+| Privacy | The codes are obfuscated. Use a trusted channel to exchange them. | Public rendezvous record, then a sealed handshake and sealed codes |
 | Complexity | Hand-carried code (QR or copy/paste) | More complex |
-| Internet Required | No for ordinary Code Exchange on the same local network; yes with the anonymous option | Yes |
-| Network Requirement | Same local network without internet; with internet, either a direct ICE route or the selected usable fallback | Internet access to common signaling relays and either a direct route or a usable fallback |
+| Internet required | No on a shared LAN with direct connectivity | Yes |
+| Network Requirement | Same local network without internet; with internet, either a direct ICE route or a working relay fallback | Internet access to common signaling relays and either a direct route or a usable fallback |
 | Recommended For | Devices that can exchange codes both ways by QR or copy and paste | Devices where scanning and copy and paste are impractical |
 
-Code Exchange carries one advanced option of its own, **Anonymous signaling and
-relay** (experimental), which moves its fallback into Tor: the control channel onto
-onion-service Nostr relays and the file onto an onion service the sending tab
-publishes. It is described for users in
-[CODE_EXCHANGE.md](CODE_EXCHANGE.md#anonymous-signaling-and-relay-experimental), and
-its design is below under the fallback it replaces. With the option on, both devices
-need internet because Tor is reached over the network.
 
 ## Transfer Flow
 
-pTransfer has two ways to carry one Code Exchange session and one shared transfer path. If WebRTC opens, both modes call `src/lib/p2p-transfer.ts`. If it does not, an eligible transfer in either mode switches to the fallback selected by its offer.
+pTransfer has two ways to carry one Code Exchange session and one shared transfer path. If WebRTC opens, both modes call `src/lib/p2p-transfer.ts`. If it does not, an eligible transfer in either mode switches to the Nostr relays named in its offer.
 
 ### Unified Transfer Flow (All Signaling Methods)
 
@@ -111,22 +101,18 @@ flowchart TD
     N3 --> Direct{WebRTC data<br/>channel opens?}
     M2 --> Direct
     Direct -->|yes| Transfer[Shared transfer protocol<br/>src/lib/p2p-transfer.ts]
-    Direct -->|no| Eligible{Selected fallback available<br/>and payload ≤ 100 MiB?}
+    Direct -->|no| Eligible{Relay fallback available<br/>and payload ≤ 100 MiB?}
     Eligible -->|no| Failed[Transfer fails]
-    Eligible -->|yes| Anonymous{Anonymous offer?}
-    Anonymous -->|no| Relay[Nostr relay fallback<br/>src/lib/nostr-file/]
+    Eligible -->|yes| Relay[Nostr relay fallback<br/>src/lib/nostr-file/]
     Relay --> RelayChunks[48 KiB payload chunks<br/>AES-GCM + Z85 + SHA-256]
     RelayChunks --> RelayDone[Receiver verifies manifest,<br/>pieces, size, and whole-file hash]
-    Anonymous -->|yes| TorRelay[Tor relay fallback<br/>src/lib/tor/code-relay.ts]
-    TorRelay --> TorChunks[Onion-service Nostr control channel<br/>+ temporary sender onion service]
-    TorChunks --> TorDone[Shared Tor handshake,<br/>framing, and transfer protocol]
     Transfer --> Chunks[128 KiB AES-GCM chunks<br/>as fast as the channel takes them]
     Chunks --> Done[end: chunk and byte counts]
     Done --> Verify[Receiver verifies count, indexes,<br/>sizes, and authentication tags]
     Verify --> HangUp[Receiver hangs up with the file]
 ```
 
-Both modes derive their content key from the same ephemeral ECDH exchange inside the codes; what authenticates it is the path the codes took — the QR/clipboard path in Code Exchange, and in PIN Exchange the SPAKE2 session the PIN authenticates, whose signals key seals both codes. On direct connections, `src/lib/p2p-transfer.ts` receives the content key plus an open data channel and runs the same encrypted chunk, `end`, and validation flow for both carriages. The ordinary Code Exchange fallback derives a distinct session id and file key from the ECDH secret and uses its own manifest/control/chunk protocol. The anonymous fallback derives its control channel and onion-service password from that same secret, then reuses the Tor transport unchanged.
+Both modes derive their content key from the same ephemeral ECDH exchange inside the codes; what authenticates it is the path the codes took — the QR/clipboard path in Code Exchange, and in PIN Exchange the SPAKE2 session the PIN authenticates, whose signals key seals both codes. On direct connections, `src/lib/p2p-transfer.ts` receives the content key plus an open data channel and runs the same encrypted chunk, `end`, and validation flow for both carriages. The Code Exchange fallback derives a distinct session id and file key from the ECDH secret and uses its own manifest/control/chunk protocol.
 
 ### Signaling Setup Diagrams
 
@@ -165,8 +151,6 @@ sequenceDiagram
         Receiver->>Relays: Sealed hello on the offer's control relays
         Sender->>Relays: Encrypted manifest, control, and file-piece events
         Relays-->>Receiver: Encrypted file pieces
-    else Offer carries anon (anonymous PIN) and payload ≤ 100 MiB
-        Note over Sender,Receiver: Same exchange over onion relays; the file travels through the sender's onion service
     else No eligible fallback
         Note over Sender,Receiver: Transfer fails — UI suggests offline-QR app
     end
@@ -193,7 +177,7 @@ sequenceDiagram
     Sender->>Receiver: Process answer, establish WebRTC
     alt WebRTC data channel opens
         Sender->>Receiver: Transfer over shared P2P protocol
-    else Direct connection fails and ordinary relay fallback is available
+    else Direct connection fails and relay fallback is available
         Sender->>Relays: Encrypted manifest, control, and file-piece events
         Relays-->>Receiver: Encrypted file pieces
     else No eligible relay path
@@ -201,22 +185,20 @@ sequenceDiagram
     end
 ```
 
-Relays carry no offer or answer in Code Exchange. The diagram shows the ordinary
+Relays carry no offer or answer in Code Exchange. The diagram shows the Nostr
 fallback, where public Nostr relays may carry encrypted file pieces after the
-direct WebRTC attempt fails. With the anonymous option, onion-service Nostr
-relays carry only the encrypted control channel and a temporary sender onion
-service carries the file.
+direct WebRTC attempt fails.
 
 **Requirements:**
 - Each side needs either a camera or clipboard access to carry the offer and answer
 
 **Network Requirements:**
-- **With internet**: Can work across different networks when ICE finds a direct route; if it cannot, an eligible file up to 100 MiB can use the selected Nostr or Tor fallback
-- **Without internet**: Ordinary Code Exchange can work when the devices are on the same local network (Wi-Fi, LAN, etc.); no relay fallback is available, and the anonymous option cannot be used
+- **With internet**: Can work across different networks when ICE finds a direct route; if it cannot, an eligible file up to 100 MiB can use the Nostr fallback
+- **Without internet**: Code Exchange can work when the devices are on the same local network (Wi-Fi, LAN, etc.); no relay fallback is available
 - **Not air-gapped**: Requires some network connectivity between devices
 
 **How it works:**
-- With internet: Google and Cloudflare STUN servers help discover direct ICE candidates. TURN is not configured; when restrictive NAT or firewall rules prevent a direct connection, an eligible Code Exchange can use its selected fallback instead.
+- With internet: Google and Cloudflare STUN servers help discover direct ICE candidates. TURN is not configured; when restrictive NAT or firewall rules prevent a direct connection, an eligible Code Exchange can use its relay fallback instead.
 - Without internet: WebRTC discovers local ICE candidates directly, connection establishes via local IP addresses
 
 **QR Code Format:**
@@ -268,7 +250,7 @@ service carries the file.
 
 | Component | Description |
 |-----------|-------------|
-| `pin.ts` | Rotating PIN: generation, weighted checksum, kind classification by length, locator extraction, and the locator-keyed rendezvous hint. 12 characters normally, 16 when the sender turns on anonymous signaling — see [ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md) |
+| `pin.ts` | Generates and validates 12-character PINs and derives the rendezvous hint from the locator. |
 | `spake2.ts` | SPAKE2 (RFC 9382) over P-256 via @noble/curves: PIN-to-scalar derivation, blinded element generation, and the transcript-keyed root-key derivation. The PAKE math runs outside Web Crypto (which has no group operations); the root is locked into a non-extractable HKDF CryptoKey immediately and intermediates are wiped |
 | `kdf.ts` | Session-key derivation off the SPAKE2 root (HKDF-SHA256, `signals`/`claim`/`confirm` labels), the confirmation-code (short authentication string) derivation, the Code Exchange content key and answer confirmation tag, and salt generation |
 | `ecdh.ts` | ECDH key agreement for the Code Exchange session both modes run (non-extractable keys); authenticated by the path the codes took |
@@ -303,21 +285,6 @@ What differs is everything below it: the rendezvous is an `.onion` address plus 
 
 The PIN Exchange PIN is a short-lived pairing code, not an encryption root. It has exactly two jobs — *locate* the sender's rendezvous event and *authenticate* the key exchange as the password in a SPAKE2 run — and it expires minutes after it is shown. Content confidentiality never rests on it. Since the PIN can be shoulder-surfed off the sender's screen, anyone who saw it can win the first-claim lock and derive a valid session — so neither the PIN nor the session it authenticates identifies *who* receives the file. That gap is closed by the confirmation code *together with an authenticated human channel*: the code proves possession of the locked session, and the sender's operator learning it from the intended receiver — before the connection offer or file contents are sent — is what ties that session to the intended person.
 
-#### Anonymous signaling, and why it rides on the length
-
-The PIN has a third, optional job: saying which relay pool the sender is
-waiting on. Turning on anonymous signaling mints a 16-character PIN instead of
-a 12-character one, and the receiver reads the mode straight off the length —
-there is no toggle on the receive side and nothing to agree in advance.
-
-That works because the two pools are disjoint, so the choice enforces itself:
-a PIN of one kind published on the other pool would never be found. It is not a
-flag either side could lie about, and there is no way for a clearnet socket at
-one end to expose the address the other end went through Tor to hide. The four
-extra characters are secret data rather than locator, so the published `#h`
-hint derivation is untouched. [ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md)
-covers the transport, the relay pool, and the privacy boundary — which stops at
-signaling: file data still travels over the direct WebRTC data channel.
 
 #### Why a PAKE
 The previous protocol sealed the handshake under a PBKDF2 stretch of the PIN, which made every captured rendezvous/claim/confirm an *offline* dictionary target — the PIN had to carry ~49 bits and the KDF 600,000 iterations just to keep grinding uneconomical. SPAKE2 removes the target instead of out-muscling it: both published elements are password-blinded group elements, and the sealed payloads are keyed by a transcript hash that includes the fresh ephemeral shared point. A relay transcript does not provide an efficient offline PIN verifier under SPAKE2's computational security assumptions — each blinded element is consistent with every candidate PIN, and checking a guess against the sealed payloads requires solving the underlying group problem. The only way to test a guess in practice is to run the protocol live against a peer, which the sender meters (see *Online guessing*). That is what pays for the shorter, friendlier PIN.
@@ -325,10 +292,10 @@ The previous protocol sealed the handshake under a PBKDF2 stretch of the PIN, wh
 The cost is that Web Crypto cannot express the group math, so the SPAKE2 arithmetic runs in @noble/curves and the shared secret transits JavaScript memory briefly before being locked into a non-extractable HKDF `CryptoKey` (intermediate bytes wiped, bigint scalars dropped). That trade is acceptable here because every secret involved is transfer-scoped and dead minutes later — there are no long-lived secrets in this protocol at all.
 
 #### Format
-- **Length**: 12 ungrouped characters, or 16 for the anonymous-signaling form (above). Only these two lengths are PINs; `classifyPin` returns the kind, or null.
-- **Charset**: 55 case-sensitive letters and digits, excluding ambiguous `0`, `1`, `I`, `O`, `i`, `l`, and `o`. No symbols — the code types cleanly on any mobile keyboard. Both kinds share it.
-- **Segments**: the first `PIN_LOCATOR_LENGTH` (3) characters are the **locator**, the last is a checksum over everything before it, and the 8 (16-character form: 12) in between are the **secret** data characters.
-- **Entropy**: the locator is public by construction (see below), so effective strength is 55⁸ ≈ **46.3 bits**, or 55¹² ≈ **69.4 bits** for the 16-character form — deliberately sized for a threat model with *no offline attack*, where the only guessing channel is metered online claims, which is why the shorter form is sized as it is and why the longer one buys nothing that matters.
+- **Length**: 12 ungrouped characters.
+- **Charset**: 55 case-sensitive letters and digits, excluding ambiguous `0`, `1`, `I`, `O`, `i`, `l`, and `o`. No symbols — the code types cleanly on any mobile keyboard.
+- **Segments**: the first `PIN_LOCATOR_LENGTH` (3) characters are the **locator**, the last is a checksum over everything before it, and the 8 in between are the **secret** data characters.
+- **Entropy**: The public locator leaves eight secret characters, or 55⁸ possible values (about 46.3 bits). SPAKE2 limits guessing to online attempts.
 - **Rotation**: the sender mints a fresh PIN (and a fresh SPAKE2 run) and publishes a new rendezvous event every `PIN_ROTATION_MS` (2 minutes). When verifying a claim, it honors only PINs minted in its current or immediately previous bucket (`PIN_ACTIVE_BUCKETS` = 2), so a PIN is usable for roughly 2–4 minutes and is dead at the end of its second bucket.
 
 #### Why the PIN is split
@@ -339,7 +306,7 @@ An attacker enumerates all 55³ = 166,375 locators against a published hint, lea
 #### Typo Detection (Weighted Checksum)
 - **Algorithm**: `sum(char_index * one_based_position) % 55`.
 - **Detection**: catches common substitutions and adjacent transpositions before a network request is made.
-- The input UI rejects a mistyped code the moment its final character lands — the 12th, or the 16th for an anonymous PIN — before anything touches the network. The two lengths are four apart, so no single insertion or deletion turns one kind into a valid instance of the other; a dropped character fails the checksum rather than selecting the wrong relay pool.
+- The input UI checks the checksum before contacting any relay.
 
 #### Key Derivation (SPAKE2 root + HKDF fan-out)
 `derivePakeSecret` reduces the PIN to the SPAKE2 password scalar `w` (HKDF-SHA256 widened to 384 bits, reduced mod the P-256 order). There is deliberately no expensive KDF: stretching only helps when something permits offline guessing, and nothing here does. The whole PIN goes in, locator included — it adds no strength (the locator is public) but costs nothing and keeps a wrong locator from producing a working handshake.
@@ -353,7 +320,7 @@ Each side blinds a fresh ephemeral scalar with the RFC 9382 constants (`pA = x·
 | Confirm key | SPAKE2 root | `confirm` | AES-256-GCM key | Seals the sender's confirm payload (file metadata included) |
 | Signals key | SPAKE2 root | `signals` | AES-256-GCM key | Seals the carried Code Exchange offer and answer |
 
-There is no PAKE content key. The file is encrypted under the Code Exchange session's ECDH-derived content key, and both fallbacks derive from that same ECDH secret; the PAKE's job is to authenticate the two codes the agreement rides in.
+There is no PAKE content key. The file is encrypted under the Code Exchange session's ECDH-derived content key, and the relay session derives from that same ECDH secret; the PAKE's job is to authenticate the two codes the agreement rides in.
 
 Successfully sealing or opening under the claim/confirm keys *is* the PAKE's key confirmation: only a peer that ran the same session — same PIN, same elements, same identities, same transfer — holds them.
 
@@ -367,7 +334,7 @@ The **plaintext** rendezvous event contains `protocolVersion`, `transferId`, the
 2. **Verify + lockout (sender)**: the claim's `target` routes it to the one retained generation whose current element it names — provided that generation's bucket is current-or-previous and its verification budget is not exhausted; a claim naming a spent, expired, or foreign target costs nothing. The element is consumed before verification (single-use, RFC 9382 §7), the attempt burns a unit of the generation's `CLAIM_VERIFY_LIMIT` budget (the online-guessing meter), and the sender finishes the SPAKE2 run against `pB` and tries the seal. A body that opens *and* matches the publication's nonce, the transfer id, the sender's own pubkey, the claim event's author, and the publication's transcript hash — the plaintext target routed but carries no authority; this sealed echo does — is proof the receiver knows a live PIN *and* is acting on the rendezvous this sender actually published. The bucket is checked again after the asynchronous verification so a boundary crossing cannot admit an expired claim. The **first verified claim locks the transfer** to that receiver: rotation stops, rendezvous publishing stops, retained PAKE secrets are wiped, and all other claims are ignored. A claim that fails verification consumed the element, so the sender publishes a replacement rendezvous for that generation (fresh `x`, element, and nonce; same transfer, hint, bucket, and salt) — the honest receiver that lost the race re-claims it. A sealed claim that opens for this transfer but carries a missing or mismatched protocol version ends the transfer with a compatibility error. Invalid claims are otherwise silently ignored (transfer tags are public, so treating them as fatal would allow trivial denial of service).
 3. **Confirm (sender → receiver)**: published *immediately* on verification, sealed with the session confirm key. It echoes both nonces, both pubkeys, and the transcript hash, and it **delivers the file metadata** (`fileName`, `fileSize`, `mimeType`, `contentType`). This is the sender's PIN proof in the reverse direction, tells the receiver which of its claims won, and is what lets the receiver display anything at all. It is *not* gated on the confirmation code — the code gates the offer and the file bytes, which is where the harm lives. A front-runner who knew the PIN learns the metadata here, exactly as they could under the old protocol by decrypting the rendezvous.
 4. **Confirmation code (human channel)**: the receiver verifies the confirm, derives the code, and displays it; the sender parks until its operator types the matching code. See the next section.
-5. **Carried codes**: past the gate the sender publishes its Code Exchange offer sealed under the signals key, and the receiver answers it the same way ([INTEROP_PROTOCOL.md §4.8](INTEROP_PROTOCOL.md#48-carried-codes)). The sender builds the offer while its operator is typing — gathering candidates and waiting on the fallback's relays need no human — but publishes it only once the code matches, and republishes it every 5 s until an answer comes back. The receiver refuses an offer that describes a different file than the confirm delivered, or one whose fallback crosses the PIN's privacy line (a standard PIN's names clearnet relays or none; an anonymous PIN's carries `anon: true` or none); the sender checks the answer's confirmation tag exactly as Code Exchange does. From there the session is Code Exchange's: direct attempt, then the fallback.
+5. **Carried codes**: past the gate the sender publishes its Code Exchange offer sealed under the signals key, and the receiver answers it the same way ([INTEROP_PROTOCOL.md §4.8](INTEROP_PROTOCOL.md#48-carried-codes)). The sender builds the offer while its operator is typing — gathering candidates and waiting on the fallback's relays need no human — but publishes it only once the code matches, and republishes it every 5 s until an answer comes back. The receiver refuses an offer that describes a different file than the confirm delivered; the sender checks the answer's confirmation tag exactly as Code Exchange does. From there the session is Code Exchange's: direct attempt, then the fallback.
 
 Both sides derive the signals key from the same root (`derivePinSessionKeys`). A relay man-in-the-middle cannot substitute either SPAKE2 element: without `w` an element cannot be unblinded, a substituted element lands each side on a different root key, and every seal — claim, confirm, carried codes — simply fails. Nor can it substitute a code: only the two ends of the locked session can seal one, which is what authenticates the ECDH exchange inside.
 
@@ -402,7 +369,7 @@ The SPAKE2 transcript keys every session to the transfer id, both Nostr identiti
 There is one receive surface for all three modes, and it asks nothing up
 front. The receiver scans or pastes whatever the sender handed them, and
 `classifyReceiveText` (`src/lib/receive-input.ts`) works out what it was — a
-PIN of either kind, an onion address, a Code Exchange offer, or one offer
+PIN, an onion address, a Code Exchange offer, or one offer
 chunk. A mode selector would be a question the input can answer itself, and
 one more thing to get wrong.
 
@@ -413,8 +380,7 @@ one more thing to get wrong.
   here, it may be an onion address or an offer. Cursor movement, selection,
   and replacement are whatever the browser does.
 - **Classification is the feedback**: the box re-classifies on every keystroke
-  and says what it found — "PIN detected", and for the 16-character form "the
-  sender turned on anonymous signaling"; "Onion address detected — the password
+  and says what it found — "PIN detected", "Onion address detected — the password
   comes next"; "Sender's code detected". `looksLikePin` and
   `looksLikeOnionAddress` are what let it separate *mistyped* from
   *not one of these at all*, so a failed checksum reads as "Invalid PIN — check
@@ -438,11 +404,7 @@ one more thing to get wrong.
   that far. A PIN that arrived by deep link is stripped back out of the URL
   with `history.replaceState` on mount, so it does not linger in the address
   bar or browser history.
-- **The two second questions**: an onion address needs its one-time password,
-  and an anonymous PIN needs a Snowflake bridge. Both are asked on their own
-  screen after classification and before anything is bootstrapped — finding out
-  a character was mistyped, or that a bridge is blocked, is worth one screen
-  rather than the minutes a Tor bootstrap costs.
+- **Tor setup**. After recognizing an onion address, the receiver asks for the one-time password and a Snowflake bridge before starting Tor.
 
 #### `PinDisplay` (Sender Side)
 The display component focuses on secure and clear communication:
@@ -490,12 +452,8 @@ Uses Nostr protocol for decentralized signaling between sender and receiver.
 - `client.ts`: Nostr relay connection management, including which relay-URL
   validator and connection timeout each signaling mode gets
 - `relays.ts`: The public signaling pool, dedicated NIP-66 discovery relays,
-  the separate onion pool for anonymous signaling, and URL validators
-- `anonymous-transport.ts`: The browser Tor client dressed as a `WebSocket`, so
-  `nostr-tools` can carry the same handshake to onion-service relays. See
-  [ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md)
-- `availability.ts`: Relay availability probing (clearnet only; the anonymous
-  path has nothing to preflight from this device's own address)
+  and URL validators
+- `availability.ts`: Relay availability probing
 - `relay-diagnostics.ts`: What each transfer method asks of one relay, run for
   real on the `/debug` page linked from the bottom of About. For each signaling
   relay, over a single socket and under one throwaway
@@ -531,12 +489,11 @@ Uses Nostr protocol for decentralized signaling between sender and receiver.
 ### Code Exchange Signaling (`src/lib/code-signaling.ts`)
 
 The normative wire contract for this mode — the PT01 container, the payload
-fields, the key schedule, both transcript digests, and the anonymous
-fallback's rendezvous — is
+fields, the key schedule and both transcript digests — is
 [CODE_EXCHANGE_PROTOCOL.md](CODE_EXCHANGE_PROTOCOL.md). What follows is this
 app's implementation of it, plus the parts only this app carries: the multi-QR
 offer and single-QR answer carriage, and the relay-health cache and background
-sweep around the shared clearnet relay fallback.
+sweep around the shared relay fallback.
 
 Signaling method using QR codes or copy/paste for WebRTC offer/answer exchange. Camera is optional; signaling data can be exchanged via clipboard. **Network requirements:** With internet, STUN can help devices on different networks discover a direct ICE route, but success is not guaranteed. Without internet, devices must be able to reach each other directly, normally on the same local network (not air-gapped). WebRTC TURN relays are not configured; an eligible Code Exchange can instead use the application-level Nostr file fallback after direct setup fails.
 
@@ -687,13 +644,11 @@ hand, and a PIN Exchange one over the PIN session's own signaling relays — and
 so the data-path fallback described below has a proven control channel the moment the
 direct WebRTC attempt fails.
 
-When the fallback is prepared is the one thing the two modes do differently.
-`startSenderFallback` (`src/lib/code-exchange/send.ts`) owns all of it, and Code Exchange
-starts it as it starts building the offer. PIN Exchange starts it the moment its transfer
-starts, behind the PIN on screen: a receiver takes minutes to claim, confirm, and read a
-code aloud, and the relay proof, the storage ring, and the sweep behind them run in that
-wait rather than after it, so the offer is ready to go the moment the confirmation code
-matches.
+`startSenderFallback` (`src/lib/code-exchange/send.ts`) skips relay preparation
+when the advertised size exceeds 100 MiB. For eligible files, Code Exchange
+starts preparation while building the offer. PIN Exchange starts it as soon
+as the transfer begins, so relay verification and storage selection can run
+while the receiver claims the PIN and reads the confirmation code aloud.
 
 - **Relay selection (`resolveTransferRelays`, `src/lib/nostr-file/upload.ts`).**
   Reused whole from the storage transfer, so the exchange inherits its exact
@@ -767,55 +722,13 @@ matches.
 
 ### Nostr File Relay (`src/lib/nostr-file/`) — Code Exchange data-path fallback
 
-The ordinary Code Exchange stand-in for TURN: when a direct WebRTC connection between the two devices cannot be established, an encrypted file up to 100 MiB can be carried through public Nostr relays instead. Once ordinary Code Exchange is selected it is automatic, with no separate action or code after connection failure. No file data is uploaded ahead of time: the engine runs only once the direct connection has failed, so a transfer that connects directly never puts file bytes on a storage relay. What matters initially is that the offer named proven control relays; whether the hand-carried answer came back by QR or copy/paste does not affect eligibility. The fallback is unavailable when the offer named no relays or the file exceeds 100 MiB, and can still fail if too few storage relays work or pieces cannot be delivered.
+The Code Exchange stand-in for TURN: when a direct WebRTC connection between the two devices cannot be established, an encrypted file up to 100 MiB can be carried through public Nostr relays instead. Once Code Exchange is selected it is automatic, with no separate action or code after connection failure. No file data is uploaded ahead of time: the engine runs only once the direct connection has failed, so a transfer that connects directly never puts file bytes on a storage relay. What matters initially is that the offer named proven control relays; whether the hand-carried answer came back by QR or copy/paste does not affect eligibility. The fallback is unavailable when the offer named no relays or the file exceeds 100 MiB, and can still fail if too few storage relays work or pieces cannot be delivered.
 
 The session is derived, not carried. Once the offer/answer exchange has produced the ECDH shared secret, both sides run `deriveRelaySession` (HKDF over that secret with a fallback-specific label) to arrive at the same transfer id (the `d`/`x` tag namespace on relays) and the same raw 32-byte file key — so no key or id ever appears in a code. The control channel rides the proven relays the offer named solely for fallback coordination. The sender sends the file **manifest as the first control-channel message** (it never travels in a code), adopts the storage ring prepared behind the exchange as soon as it resolves, and uploads a single copy per piece; the receiver joins the same channel, reads the manifest from the backlog, and pulls the pieces, reporting any it could not fetch so only those are re-sent. The storage-relay ring is announced over the control channel, never includes the control relays, and both sides stay online.
 
 The pipeline is `whole-file deflate → chunk → AES-256-GCM → Z85` (deflate, at fflate's fastest level, is skipped for payloads that are compressed already — ZIPs from the multi-file/folder flow, and files whose format is compressed, such as audio and video, judged by MIME type and extension; every other single-file payload deflates), 48 KiB chunks as kind-30078 events with a 1-hour NIP-40 expiration, over NIP-66/65 relay discovery with full-chunk-size write→read health probes for the storage ring (the control relays were already proven with a control-sized probe while the offer was built). The file key comes from the ECDH secret the two devices already share, so relays see only ciphertext, sizes, timing, and an ephemeral pubkey.
 
 The full architecture — relay discovery and placement ring, chunk event schema, manifest format, the live control-channel protocol (message vocabulary, re-sends, relay demotion), sequence diagrams, security model, and all tunables — is documented in [NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md).
-
-#### Anonymous relay variant (experimental)
-
-The **Anonymous signaling and relay** switch on the send tab replaces both halves of
-the fallback above for one transfer. The rendezvous that makes it possible lives in
-`src/lib/tor/code-relay.ts`; the transport underneath it is used unchanged. The control channel moves to
-`ANONYMOUS_SIGNALING_RELAYS` reached through the browser Tor client — the same pool,
-socket rule and transport as PIN Exchange's anonymous signaling
-([ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md)) — and the data path moves from
-Nostr storage relays to a v3 onion service the sending tab publishes, carried by the
-handshake and framing of [TOR_TRANSPORT.md](TOR_TRANSPORT.md). The offer records which
-kind it is (`anon` on the offer, which never travels with a relay list because the
-onion pool is a constant on both sides); the receiving page reads that and follows, and
-begins bootstrapping Tor as soon as the offer is accepted, since a bootstrap costs
-minutes and must not start only once the direct route is known to be dead. The sending
-page starts its own where the clearnet path runs its relay probe, and both pages carry
-their control channel on a `createTransferPool` built over the same onion socket
-adapter PIN Exchange uses — connection budget included, since opening one is a whole
-rendezvous. Everything above the transport is
-unchanged: the same hand-carried offer and response, the same answer confirmation tag,
-the same direct WebRTC attempt first.
-
-Two rendezvous values that the Tor transfer mode hands to a person are handled without
-one here, and the ordering is the point:
-
-- The **password** is never transmitted. Both sides derive it from the ECDH shared
-  secret, alongside the control-channel session — derived key material rather than a
-  12-character string, so `CLAIM_VERIFY_LIMIT`-style bounds on online guessing are not
-  what stands between an attacker and the service.
-- The **onion address** cannot be derived, because the service identity is minted
-  ephemerally by the Tor client. It is announced over the sealed control channel, and
-  only after the sender has accepted and verified a response.
-
-Putting either in the offer would have removed the control channel's reason to exist
-and cost the property that distinguishes Code Exchange from the Tor mode: the sender
-cannot derive the shared secret until it holds the receiver's public key, which
-arrives only inside a response the sender itself scanned or pasted, so before that act
-there is nothing published, nothing to connect to, and no password that opens the
-handshake. A captured offer still yields a response an attacker can build on their own
-key, and the sender still publishes only to the response it accepted — the same bound
-the clearnet fallback has, and the same one the answer confirmation tag does not
-raise.
 
 ### WebRTC (`src/lib/webrtc.ts` and `src/lib/duplex-channel.ts`)
 
@@ -836,8 +749,8 @@ The shared transfer protocol is one client of it, and the channel is its `Transf
 Both WebRTC modes run the Code Exchange session in `src/lib/code-exchange/` — `send.ts` (`startSenderFallback`, `createSenderOffer`, `completeSend`) and `receive.ts` (`acceptOffer`, `buildDirectAttempt`, `receiveOverFallback`, `finishDirectReceive`). PIN Exchange's own handshake is in `src/lib/pin-exchange/` — `send.ts` (`startPinRendezvous`, `confirmPinClaim`), `receive.ts` (`claimPin`, `pinReceiverConfirmation`, `acceptPinOffer`) and `signaling.ts` (`openPinSignaling`). The hooks own what differs between hosts: where the codes are shown and typed, what gates them, and the UI state; the CLI's `cli/pin/send.ts` and `cli/pin/receive.ts` own the same for a terminal, on the same engine. The steps below are what both of them drive.
 
 **PIN Exchange sender** (`src/lib/pin-exchange/send.ts`, driven by `use-pin-send.ts` or `cli/pin/send.ts`):
-1. Read content; generate transfer salt and ephemeral Nostr identity. For anonymous signaling, start the one Tor client the signaling sockets and the Tor fallback share
-2. Start preparing the fallback at once (`startSenderFallback`): proving the offer's control relays, then the storage ring and the sweep behind it — or, anonymously, the Tor fallback's onion-relay pool. It runs behind the PIN on screen
+1. Read content; generate transfer salt and ephemeral Nostr identity.
+2. For files up to 100 MiB, `startSenderFallback` verifies control relays, prepares the storage ring and continues probing while the PIN is on screen. Larger files still use Nostr for PIN signaling but require a direct file transfer.
 3. Rotate: every 2 minutes mint a fresh PIN, start a fresh SPAKE2 run, and publish a plaintext rendezvous event carrying the blinded element (up to 30 minutes)
 4. On each incoming claim, route by its plaintext target to the single retained generation whose current element it names, consume that element (single-use, budgeted by `CLAIM_VERIFY_LIMIT`), finish the PAKE against the claimant's element and try the sealed body; first verified claim locks the transfer, a failed claim triggers a replacement rendezvous publish (invalid claims are otherwise ignored)
 5. Derive the signals key and the confirmation code from the winning session's root; publish the confirm (sealed metadata included) immediately, and start building the Code Exchange offer
@@ -846,27 +759,27 @@ Both WebRTC modes run the Code Exchange session in `src/lib/code-exchange/` — 
 8. From there, the Code Exchange session (`completeSend`): verify the answer's confirmation tag, attempt the direct connection with the receiver's `hello` watched on the fallback's control relays, then send over the data channel — or, when no direct route opens, through the fallback the offer named. With no eligible fallback, a `P2PConnectionError` is surfaced so the UI can suggest the offline-QR app ([src/lib/errors.ts](../src/lib/errors.ts))
 
 **PIN Exchange receiver** (`src/lib/pin-exchange/receive.ts`, driven by `use-pin-receive.ts` or `cli/pin/receive.ts`):
-1. Derive hints for the current and previous buckets from the PIN's public locator segment and query rendezvous candidates within the maximum 4-minute freshness bound. For anonymous signaling, start the one Tor client the signaling sockets and the Tor fallback share
+1. Derive hints for the current and previous buckets from the PIN's public locator segment and query rendezvous candidates within the maximum 4-minute freshness bound.
 2. Structurally validate candidates (author/transfer binding, element validity) — the rendezvous is plaintext, so nothing distinguishes the real one yet
 3. Run the receiver side of the PAKE against each candidate (up to `MAX_CLAIM_CANDIDATES`) and publish one sealed claim each, naming its rendezvous transcript hash as the plaintext target; re-claim replacement rendezvous events from claimed senders while waiting (up to `MAX_CLAIM_ATTEMPTS` total), then wipe the PIN scalar
 4. Wait (`CONFIRM_TIMEOUT_MS`, 60s) for a confirm that opens under one claimed session's confirm key; verify its echoes and take its sealed file metadata
 5. Derive the confirmation code (bound to the metadata) and display it for the user to read to the sender
-6. Wait for the sealed offer (`awaitCarriedOffer`, `OFFER_WAIT_TIMEOUT_MS`, 3 minutes) — its arrival means the code matched. Refuse it unless it describes the confirmed file and its fallback matches the PIN's kind
+6. Wait for the sealed offer (`awaitCarriedOffer`, `OFFER_WAIT_TIMEOUT_MS`, 3 minutes) — its arrival means the code matched. Refuse it unless it describes the confirmed file
 7. Build the answer (`buildDirectAttempt`) and publish it sealed, answering again whenever the sender repeats the offer
 8. Attempt the direct connection (30 s with an eligible fallback, 120 s without); on success receive over the data channel and hang up with the file, on failure run the offer's fallback (`receiveOverFallback`). No response has to be handed over by a person, so nothing is held on screen
 
 **Code Exchange Mode:**
 
 **`use-code-send.ts`** - Sender logic (Code Exchange):
-1. Validate the lazy transfer source and its advertised/estimated size (`describeSendSource`; the anonymous fallback's cap via `torFallbackRefusal`)
-2. Start preparing the selected fallback (`startSenderFallback`). Ordinary mode proves the public relays the offer will name and then prepares storage relays without reading file data; anonymous mode starts its Tor client and onion-relay control pool instead
-3. Generate the ECDH keypair and salt, create the WebRTC offer, and gather ICE candidates while that runs (`createSenderOffer`)
-4. Obfuscate the offer payload (salt, ECDH public key, file metadata, and either the optional relay list or `anon: true`): JSON → deflate → obfuscate → binary
+1. Validate the lazy transfer source and its estimated size (`describeSendSource`).
+2. For files up to 100 MiB, `startSenderFallback` verifies public control relays and prepares storage relays without reading file data. Larger files skip this step.
+3. Generate the ECDH keypair and salt, create the WebRTC offer, and gather ICE candidates in parallel with any relay preparation (`createSenderOffer`).
+4. Obfuscate the offer payload (salt, ECDH public key, file metadata, and the optional relay list): JSON → deflate → obfuscate → binary
 5. Display it as a multi-QR URL grid (chunked into ~400-byte URL QR codes) plus a base64 copy button
 6. Accept the receiver's answer from the scan/paste input and derive the ECDH shared secret
 7. Attempt the direct WebRTC connection (20 seconds when a fallback is available, otherwise 120 seconds). With a fallback available, the relay session is derived up front and the selected control relays are watched for the receiver's sealed `hello` (`watchForReceiverHello`): the receiver's ICE agent declares the direct route dead long before the sender's, so its `hello` ends the direct attempt at once instead of waiting out the window
 8. On success, offer the extra lanes over the data channel and send 128 KiB chunks over whichever connection has room, then `end`; complete once they have left the send buffers, and linger until the receiver hangs up
-9. On connection failure (ICE failure, timeout, or the receiver's `hello`), use the eligible fallback: ordinary mode materializes the source (up to 100 MiB) and runs `sendFileLive`, while anonymous mode runs `serveOverAnonymousRelay` over the shared Tor transport. Otherwise surface the P2P failure
+9. If no direct connection opens, `sendFileLive` sends eligible payloads through the relays. Otherwise report the connection failure.
 
 **`use-code-receive.ts`** - Receiver logic (Code Exchange):
 1. Wait for offer data (from multi-QR chunk collector or paste)
@@ -877,7 +790,7 @@ Both WebRTC modes run the Code Exchange session in `src/lib/code-exchange/` — 
 6. Show the answer as a QR code / copy-paste text for the sender to scan or paste
 7. Attempt the direct WebRTC connection (120 seconds, `CODE_CONNECTION_TIMEOUT_MS`); an ICE `failed` state ends the attempt immediately. This side does not take the sender's 20-second window: its clock would start while the response is still on screen waiting to be handed over by a human, so a short window would give up on a route nobody had tried yet
 8. On success, decrypt/authenticate incoming chunks into the adaptive receive sink, validate the sender's `end`, and close the connection once the file is stored
-9. On connection failure, if the fallback is eligible, discard the P2P sink and run `receiveFileLive` in ordinary mode or `receiveOverAnonymousRelay` in anonymous mode. The response stays on screen while that runs — the sender still needs it, and the fallback cannot start without it — until the sender turns up on the control channel with a manifest or onion announcement. While it is held there the fetch's 3-minute idle watchdog is suspended (`awaitingHandover`), since a sender that has not been handed the response yet is not late; the transfer's own 1-hour expiry still bounds the wait. Without an eligible fallback, surface the P2P failure
+9. On connection failure, if the fallback is eligible, discard the P2P sink and run `receiveFileLive`. The response stays on screen while that runs — the sender still needs it, and the fallback cannot start without it — until the sender turns up on the control channel with a manifest. While it is held there the fetch's 3-minute idle watchdog is suspended (`awaitingHandover`), since a sender that has not been handed the response yet is not late; the transfer's own 1-hour expiry still bounds the wait. Without an eligible fallback, surface the P2P failure
 10. Present the received content
 
 **`use-chunk-collector.ts`** - Multi-QR chunk collection (used by `/r` receive page):
@@ -890,7 +803,7 @@ Both WebRTC modes run the Code Exchange session in `src/lib/code-exchange/` — 
 
 ### Unified P2P Transfer Layer
 
-When direct WebRTC succeeds, both signaling methods enter the same transfer code path with an open data channel and an already-derived AES-GCM `CryptoKey`. In both modes that key comes from the Code Exchange session's ephemeral ECDH exchange — authenticated by the QR/clipboard path in Code Exchange, and by the PAKE-sealed carriage in PIN Exchange — and the transfer layer treats it as an opaque AES key with the same encrypted chunk framing. The ordinary Nostr file fallback does not use this framing or `src/lib/p2p-transfer.ts`; the anonymous Tor fallback reuses the shared transfer protocol over a Tor framed stream.
+When direct WebRTC succeeds, both signaling methods enter the same transfer code path with an open data channel and an already-derived AES-GCM `CryptoKey`. In both modes that key comes from the Code Exchange session's ephemeral ECDH exchange — authenticated by the QR/clipboard path in Code Exchange, and by the PAKE-sealed carriage in PIN Exchange — and the transfer layer treats it as an opaque AES key with the same encrypted chunk framing. The Nostr file fallback does not use this framing or `src/lib/p2p-transfer.ts`.
 
 **Why encrypt when WebRTC provides DTLS?**
 - **Defense in depth**: Multiple encryption layers protect against implementation bugs
@@ -917,18 +830,18 @@ In PIN Exchange, the rendezvous payload is published as plaintext JSON. Encrypti
 4. **Handshake Seal Keys**: HKDF off the root (`claim` and `confirm` labels) — opening either seal is the PAKE's key confirmation
 5. **Confirmation Code**: HKDF over the root, bound to the transfer id, both nonces, the rendezvous transcript hash, and the metadata hash, rendered as 8 Crockford Base32 characters — displayed by the receiver, typed by the sender, and required before the sender publishes its offer
 6. **Signals Key**: both sides derive the `signals` AES-GCM key off the same root via HKDF with the transfer salt, and seal the carried offer and answer under it
-7. **Content Key**: the Code Exchange session inside those codes derives it from its ECDH exchange (`ptransfer-mutual`), exactly as Code Exchange does; both fallbacks derive from that same secret
+7. **Content Key**: the Code Exchange session inside those codes derives it from its ECDH exchange (`ptransfer-mutual`), exactly as Code Exchange does; the relay session derives from that same secret
 8. **Chunk Encryption**: AES-256-GCM with 12-byte nonce per 128 KiB chunk using that content key
 
 ### What's Encrypted Where
 
-| Data | PIN Exchange P2P | Code Exchange P2P | Nostr fallback (either mode) | Tor fallback (either mode) |
-|------|-------------------|---------------------|-----------------------|----------------------------|
-| Setup / rendezvous | Plaintext rendezvous record (blinded SPAKE2 element, nonce, relay hints; no file metadata), then the PT01 offer and answer sealed under the PAKE `signals` key | Obfuscated PT01 offer; hand-carried PT01 answer | The same offer/answer; the relays the offer named become the encrypted control relays | The same offer/answer with `anon: true`; an onion-service password is derived from ECDH and the temporary onion address is sealed over the derived control channel |
-| Authentication / key agreement | Claim and confirm sealed with PAKE-derived AES-GCM keys; the confirm carries metadata and the human confirmation code gates the offer; the sealed carriage authenticates the ECDH exchange | ECDH public keys in the offer/answer; authenticity rests on the offer's QR/clipboard delivery path | Relay session id and file key derived from the same ECDH secret; encrypted manifest authenticates metadata inside the control channel | The ECDH-derived password drives the Tor transport's SPAKE2 handshake; the path the codes took authenticates the ECDH exchange |
-| WebRTC signaling (SDP/ICE) | Inside the offer/answer, sealed on Nostr events | Included in the obfuscated offer/answer | Carried in the offer/answer for the first direct attempt; not used once the fallback starts | Carried in the offer/answer for the first direct attempt; not used once the fallback starts |
-| Transfer completion | The sender's `end` inside the encrypted WebRTC data channel; the receiver checks it and hangs up, sending nothing back | Same transfer protocol | Sealed `done` control message after whole-file SHA-256 verification | The same `end` inside the authenticated Tor framed stream, answered by the receiver's close |
-| File content | AES-256-GCM, 128 KiB chunks with authenticated indices under the ECDH-derived key, inside WebRTC DTLS | Same chunk framing with the same ECDH-derived key | AES-256-GCM over 48 KiB payload chunks with transfer/index/total AAD, Z85-encoded into signed Nostr events | AES-256-GCM, 128 KiB chunks with authenticated indices, inside the Tor onion stream |
+| Data | PIN Exchange P2P | Code Exchange P2P | Nostr fallback (either mode) |
+|------|-------------------|---------------------|-----------------------|
+| Setup / rendezvous | Plaintext rendezvous record (blinded SPAKE2 element, nonce, relay hints; no file metadata), then the PT01 offer and answer sealed under the PAKE `signals` key | Obfuscated PT01 offer; hand-carried PT01 answer | The same offer/answer; the relays the offer named become the encrypted control relays |
+| Authentication / key agreement | Claim and confirm sealed with PAKE-derived AES-GCM keys; the confirm carries metadata and the human confirmation code gates the offer; the sealed carriage authenticates the ECDH exchange | ECDH public keys in the offer/answer; authenticity rests on the offer's QR/clipboard delivery path | Relay session id and file key derived from the same ECDH secret; encrypted manifest authenticates metadata inside the control channel |
+| WebRTC signaling (SDP/ICE) | Inside the offer/answer, sealed on Nostr events | Included in the obfuscated offer/answer | Carried in the offer/answer for the first direct attempt; not used once the fallback starts |
+| Transfer completion | The sender's `end` inside the encrypted WebRTC data channel; the receiver checks it and hangs up, sending nothing back | Same transfer protocol | Sealed `done` control message after whole-file SHA-256 verification |
+| File content | AES-256-GCM, 128 KiB chunks with authenticated indices under the ECDH-derived key, inside WebRTC DTLS | Same chunk framing with the same ECDH-derived key | AES-256-GCM over 48 KiB payload chunks with transfer/index/total AAD, Z85-encoded into signed Nostr events |
 
 ### Streaming Encryption (All P2P Transfers)
 
@@ -978,21 +891,21 @@ Both receive modes reject duplicate, out-of-order, malformed, and oversized encr
 | Max P2P selected input and wire payload | 2 GiB (`MAX_MESSAGE_SIZE`) | The selection is checked before wire encoding, and the sender and receiver also enforce the same ceiling on encoded bytes as they are produced. A near-limit incompressible file or ZIP can therefore pass the input check but fail if deflate or archive overhead pushes its wire form over 2 GiB. Multi-file/folder sends are zipped directly into the encrypted data channel, and the receiver writes plaintext to an adaptive memory/OPFS sink. |
 | P2P in-memory receive threshold | 100 MiB (`MEMORY_SINK_MAX_BYTES`) | Payloads at or below the threshold stay in memory; larger P2P payloads require OPFS. `FileSystemFileHandle.createWritable` is feature-detected at runtime. |
 | Nostr relay fallback payload | 100 MiB (`SLOW_TRANSPORT_MAX_BYTES`) | Hard cap because this fallback materializes the source, compressed payload, and assembled result in memory. |
-| Tor transport payload | 100 MiB (`SLOW_TRANSPORT_MAX_BYTES`) | Hard cap for both the Tor Onion Service mode and Code Exchange's anonymous fallback; a small wire-size margin accommodates compression or ZIP overhead. |
+| Tor transport payload | 100 MiB (`SLOW_TRANSPORT_MAX_BYTES`) | A small wire-size margin accommodates compression or ZIP overhead. |
 | P2P encryption chunk size | 128 KiB | Balance of encryption overhead and streaming efficiency. |
 | Nostr relay payload chunk size | 48 KiB | Produces roughly 60 KiB of Z85 event content after nonce/tag overhead. |
-| PIN length | 12 characters normally, 16 with anonymous signaling. Both have a 3-character public locator and one checksum character, leaving 8 or 12 secret characters (~46.3 or ~69.4 bits). | Sized for online-only guessing: the SPAKE2 handshake leaves no offline target, the sender meters claim verifications (`CLAIM_VERIFY_LIMIT`), and the locator is spent on the public `#h` tag so no published value commits to the secret characters. Front-running is handled by the confirmation code rather than by PIN entropy |
+| PIN length | 12 characters | 3 public locator characters, 8 secret characters and a checksum. The sender meters claim verification with `CLAIM_VERIFY_LIMIT`. |
 | Confirmation code | 8 Crockford Base32 chars (40 bits) | Short enough to dictate over a phone call, long enough that a blind guess inside the entry window is hopeless |
 
 ## Timeout Configuration
 
 | Timeout | Duration | Purpose |
 |---------|----------|---------|
-| Direct attempt, sender, when a fallback is available | 20 seconds | Direct-attempt window (`RELAY_FALLBACK_ATTEMPT_TIMEOUT_MS`), timed from the moment the sender takes the answer in, in either mode; a timeout starts the selected fallback only if the file and prepared transport are eligible. The sender cuts the window short as soon as the receiver's `hello` shows up on the selected control relays |
+| Direct attempt, sender, when a fallback is available | 20 seconds | Direct-attempt window (`RELAY_FALLBACK_ATTEMPT_TIMEOUT_MS`), timed from the moment the sender takes the answer in, in either mode; a timeout starts the relay fallback only if the file and prepared transport are eligible. The sender cuts the window short as soon as the receiver's `hello` shows up on the selected control relays |
 | Direct attempt, otherwise | 120 seconds | Direct-attempt backstop (`CODE_CONNECTION_TIMEOUT_MS`): the sender when no fallback is available, and the Code Exchange receiver either way, since its wait starts before the sender has even seen the response. An ICE `failed` state ends either attempt sooner |
 | Direct attempt, PIN Exchange receiver | 30 seconds with an eligible fallback, 120 without | Its answer reaches the sender within seconds rather than by hand, so the sender's 20-second window is already running; this outlasts it so the sender's verdict comes first, and matches the sender's backstop when there is nothing to fall back to |
 | ICE gathering | 5 seconds | Bounded wait while building an offer or answer |
-| Offer-relay probe | 4 seconds | Per-relay write→read bound when proving the public relays the offer names (`CONTROL_PROBE_TIMEOUT_MS`); runs under ICE gathering in Code Exchange and behind the PIN on screen in PIN Exchange, and a total failure just means an ordinary offer without a fallback. Anonymous offers use the fixed onion pool instead |
+| Offer-relay probe | 4 seconds | Per-relay write→read bound when proving the public relays the offer names (`CONTROL_PROBE_TIMEOUT_MS`); runs under ICE gathering in Code Exchange and behind the PIN on screen in PIN Exchange, and a total failure just means an offer without a fallback. |
 | PIN Exchange offer retry | 5 seconds | Interval at which the sender republishes its sealed offer until an answer arrives |
 | PIN Exchange answer wait | 60 seconds | Sender wait for the receiver's sealed answer once the offer is out; no human is in this leg |
 | Transfer stall | 60 seconds | Idle/stall window (`STALL_TIMEOUT_MS`), each side measuring the other. The receiver arms it when the transport opens (`attach()`), resets it on every message, and stops it once `end` has checked out; the sender runs it while the transport will not take the next chunk, or will not drain after `end`. A steadily-progressing transfer of any size never trips it; a peer that goes quiet aborts after this span. There is no overall transfer deadline, and a sender waiting on its own input runs no clock |
@@ -1047,10 +960,10 @@ PIN rotation and the NIP-40 `expiration` tag are **liveness controls, not crypto
 
 **Confidentiality and authenticity are in scope. Availability is not.** This applies to the whole system, not just to the claim race — most concretely to the Nostr relays, which is where an attacker would aim first.
 
-- **The relays are not ours.** Ordinary PIN Exchange signaling and Code Exchange's ordinary data fallback ride public Nostr relays this project neither operates, hosts, nor pays for. Their anonymous variants use community-operated onion relays and the Tor network instead. There is no service capacity or availability guarantee the app controls. An operator can rate-limit events, drop them, or disappear tomorrow.
-- **Attacking relays blocks paths, not protection.** Unavailable signaling relays can hide a PIN Exchange rendezvous. Unavailable storage or onion relays can stop the selected fallback. They do not weaken the PIN/confirmation code, reveal keys, or turn authenticated ciphertext into plaintext; the failure is non-delivery.
+- **The relays are not ours.** PIN Exchange signaling and the shared data fallback ride public Nostr relays this project neither operates, hosts, nor pays for. There is no service capacity or availability guarantee the app controls. An operator can rate-limit events, drop them, or disappear tomorrow.
+- **Attacking relays blocks paths, not protection.** Unavailable signaling relays can hide a PIN Exchange rendezvous. Unavailable storage relays can stop the relay fallback. They do not weaken the PIN/confirmation code, reveal keys, or turn authenticated ciphertext into plaintext; the failure is non-delivery.
 - **Code Exchange can avoid relays.** A QR/clipboard offer and answer can establish the same direct P2P path without Nostr, but only when the devices can form a direct ICE route. The built-in relay lists are fixed; custom relay configuration remains a roadmap item.
-- **Direct delivery is best-effort too.** WebRTC is STUN-only with no TURN server. When no direct route exists, the selected Nostr or Tor fallback — available to both WebRTC modes — improves that case but remains best-effort third-party infrastructure.
+- **Direct delivery is best-effort too.** WebRTC is STUN-only with no TURN server. When no direct route exists, the Nostr fallback — available to both WebRTC modes — improves that case but remains best-effort third-party infrastructure.
 
 The client bounds work without promising availability: PIN Exchange meters PAKE claim verification and limits claim candidates, while the Code Exchange file fallback health-checks/caches relays, retries missing pieces, and demotes failing relays. These controls limit abuse and improve delivery; none makes third-party relay availability a security guarantee.
 
@@ -1058,7 +971,7 @@ The client bounds work without promising availability: PIN Exchange meters PAKE 
 
 1. **Ephemeral Keys**: New Nostr keypair and fresh SPAKE2 ephemeral scalars generated for each transfer (and each rotation); the PAKE gives per-transfer session keys that no long-lived secret — the PIN included — can later reconstruct (a recovered PIN never decrypts content, or anything else retained on relays)
 2. **PIN Role — Locate and Authenticate Only**: The Nostr PIN's public locator segment derives the rendezvous lookup hint; the rest of it is the SPAKE2 password. It derives **no** keys on its own — every key is an HKDF derivation off the PAKE root, which requires the discarded ephemeral scalars. It also does not decide *who* receives the file — that is the confirmation code.
-3. **No Server Trust for File Content**: PIN Exchange's signaling relays carry routing records and sealed handshake events and codes, never file bytes. The ordinary fallback's storage relays can carry file pieces, in either mode, but only as AES-256-GCM ciphertext; its metadata and whole-file hash stay inside the encrypted control channel. The anonymous fallback carries encrypted control messages over onion relays and encrypted file chunks inside a Tor onion circuit. File plaintext and keys never leave either device.
+3. **No Server Trust for File Content**: PIN Exchange's signaling relays carry routing records and sealed handshake events and codes, never file bytes. The Nostr fallback's storage relays can carry file pieces, in either mode, but only as AES-256-GCM ciphertext; its metadata and whole-file hash stay inside the encrypted control channel. File plaintext and keys never leave either device.
 4. **PIN Entropy and Windows**: about 46.3 effective bits (8 secret characters from the 55-character alphabet; the 3-character locator is public by construction and the check digit is deterministic). That is deliberately small, because the only guessing channel is online: the PAKE leaves nothing to grind offline, the sender verifies at most `CLAIM_VERIFY_LIMIT` claims per 2-minute generation with no failure feedback, first-claim lockout makes any later recovery worthless, and the confirmation code makes a *live* leak worthless too.
 5. **Relay MITM Resistance**: Neither SPAKE2 element can be substituted without the PIN — an attacker cannot unblind or re-blind an element, so any tampering lands the two sides on different roots and every seal fails. The SPAKE2 transcript additionally keys each session to both Nostr identities and the transfer id, and the sealed payloads echo a hash of the full rendezvous record and (in the code KDF) the file metadata — see *Transcript Binding*. The confirmation code is an independent human-level check on the same properties.
 6. **Denial-of-Service Posture**: Invalid claims are ignored rather than fatal — transfer tags are public, so failing hard on a bad claim would let any observer kill transfers. The cost is that the attacker gets online guesses, which is why they are metered (`CLAIM_VERIFY_LIMIT`) rather than unlimited; exhausting the budget stalls a generation, which is a nuisance, not a compromise. Note the deliberate scope limit: an attacker who repeatedly wins the first-claim race can stall a transfer. Preventing data theft is in scope; preventing nuisance is not. The same holds for the relays themselves — they are third-party infrastructure, and knocking them over blocks transfers without reaching the participants' devices or their data. See *Availability Is a Non-Goal*.

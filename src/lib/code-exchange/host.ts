@@ -12,11 +12,10 @@ import type { PeerConnectionClass } from '@/lib/webrtc';
 export interface ExchangeHost {
   /** The `RTCPeerConnection` both directions connect with. */
   readonly peerConnection: PeerConnectionClass;
-  /** The relay cache a sender's clearnet fallback reads and keeps current. */
+  /** The relay cache a sender's fallback reads and keeps current. */
   relayStorage(): RelayPoolStorage;
   /**
-   * Where a received file is written as it arrives, over the direct route
-   * or the Tor fallback. The sink's finished blob is the received payload,
+   * The direct route writes incoming chunks here. The finished blob is the payload,
    * and a transfer that is abandoned discards it.
    */
   createSink(metadata: TransferMetadata): Promise<AppendSink>;

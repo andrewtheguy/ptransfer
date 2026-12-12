@@ -378,8 +378,6 @@ describe('probeSignalingRelays', () => {
   it('drops anything that is not a usable clearnet relay URL', async () => {
     const results = await probeSignalingRelays([
       'wss://a.example',
-      // An onion relay needs Tor, and probing it here would open the very
-      // clearnet socket anonymous signaling exists to avoid.
       'ws://oxtrdevav64z64yb7x6rjg4ntzqjhedm5b5zjqulugknhzr46ny2qbad.onion',
       'http://a.example',
     ]);

@@ -12,13 +12,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Switch } from '@/components/ui/switch';
 import type { TransferMode } from '@/contexts/send-context';
 import { useSend } from '@/contexts/send-context';
 import { useLocaleNavigate, useT } from '@/i18n/locale-context';
@@ -65,9 +59,6 @@ export function SendTab() {
 
   const [transferMode, setTransferMode] = useState<TransferMode>('code');
   const [torBridge, setTorBridge] = useState<TorBridge>(DEFAULT_TOR_BRIDGE);
-  const [anonymousSignaling, setAnonymousSignaling] = useState(false);
-  const [anonymousRelay, setAnonymousRelay] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -75,23 +66,7 @@ export function SendTab() {
   const dragCounterRef = useRef(0);
 
   const totalSize = selectedFiles.reduce((sum, f) => sum + f.size, 0);
-  // The option belongs to PIN Exchange alone, and the switch is only rendered
-  // there — but the mode can be changed after it was turned on, so what the
-  // rest of this component reads is the conjunction, never the switch.
-  const anonymousSignalingActive = transferMode === 'pin' && anonymousSignaling;
-  // Same rule for the Code Exchange option: rendered only in that mode, read
-  // only as the conjunction, so switching mode never carries it along.
-  const anonymousRelayActive = transferMode === 'code' && anonymousRelay;
-  // Two ways to end up sending file bytes through Tor: the transport itself,
-  // and the fallback a Code Exchange sender selects. The ceiling is the
-  // transport's either way.
-  const usesTorTransport = transferMode === 'tor' || anonymousRelayActive;
-  // The Tor transport's ceiling is far lower than the app's, and it is the
-  // receiver's rule too — the receiver refuses a larger offer outright — so
-  // it is enforced on the selection rather than discovered mid-transfer. For
-  // the anonymous fallback that means before a code is handed over: a sender
-  // that only found out afterwards would have spent the whole exchange to
-  // learn its selected fallback cannot carry the file.
+  const usesTorTransport = transferMode === 'tor';
   const sizeLimit = usesTorTransport
     ? TOR_MAX_TRANSFER_BYTES
     : MAX_MESSAGE_SIZE;
@@ -116,9 +91,6 @@ export function SendTab() {
     !isOverLimit &&
     projectedWireBytesFor(selectedFiles, willZip) > TOR_MAX_WIRE_BYTES;
   const canSend = selectedFiles.length > 0 && !isOverLimit && !overWireLimit;
-  // Whichever of the two is on, this tab loads a Tor client, so the bridge
-  // question is the same question.
-  const usesTorBridge = anonymousSignalingActive || anonymousRelayActive;
 
   // Collapse folder selections into one row per top-level folder; loose files
   // stay individual rows. Order follows first appearance in the selection.
@@ -172,14 +144,6 @@ export function SendTab() {
     en: 'This tab generates the service identity, establishes its own introduction points and publishes a signed descriptor, then answers the stream the receiver opens. The address authenticates the service; the password authenticates the receiver through the same SPAKE2 exchange PIN mode uses, and the file is encrypted again inside the circuit. Bootstrapping Tor in a browser takes a while on a first run, and the receiver can be this app or ptransfer on the command line.',
     es: 'Esta pestaña genera la identidad del servicio, establece sus propios puntos de introducción y publica un descriptor firmado; después responde al flujo que abre el receptor. La dirección autentica el servicio; la contraseña autentica al receptor mediante el mismo intercambio SPAKE2 que usa el modo PIN, y el archivo se cifra de nuevo dentro del circuito. Iniciar Tor en un navegador tarda un rato la primera vez, y el receptor puede ser esta aplicación o ptransfer en la línea de comandos.',
   });
-  const anonymousSignalingHowItWorksDescription = t({
-    en: 'The handshake travels through Tor to onion-service relays, so no Nostr relay learns your IP address, and it is authenticated by the same SPAKE2 exchange your PIN drives. Bootstrapping Tor in the browser takes a while on a first run, and the onion relay pool is small and unmonitored, so this fails more often than ordinary PIN Exchange. File data still goes over a direct encrypted WebRTC connection when one can be made, which Tor does not cover; if none can, an encrypted file up to 100 MiB goes through a Tor onion service this tab publishes rather than public relays.',
-    es: 'La negociación viaja por Tor hasta relays que funcionan como servicios onion, así que ningún relay de Nostr conoce tu dirección IP, y se autentica con el mismo intercambio SPAKE2 basado en tu PIN. Iniciar Tor en el navegador tarda un rato la primera vez, y el conjunto de relays onion es pequeño y no está supervisado, así que esto falla más a menudo que el Intercambio por PIN normal. Los datos del archivo siguen yendo por una conexión WebRTC directa y cifrada cuando se puede establecer, y Tor no la cubre; si no se puede, un archivo cifrado de hasta 100 MiB pasa por un servicio onion de Tor que publica esta pestaña en lugar de por relays públicos.',
-  });
-  const anonymousRelayHowItWorksDescription = t({
-    en: 'The code is obfuscated, not encrypted, so hand it only to the intended recipient; it authenticates the ECDH exchange, and the reply only enters your page when you scan or paste it yourself. A direct WebRTC connection is still tried first, exactly as always. If none can be made, both devices reach Tor rather than the clearnet: they coordinate over Nostr relays run as onion services, and this tab publishes a Tor onion service that carries the encrypted file, up to 100 MiB. Both devices need internet for that, and the recipient starts bootstrapping Tor the moment they take your code in — so this is not the offline, same-network case ordinary Code Exchange covers. Bootstrapping Tor in a browser takes a while on a first run, and this fails more often than the ordinary relay fallback.',
-    es: 'El código está ofuscado, no cifrado, así que dáselo solo al receptor previsto; autentica el intercambio ECDH, y la respuesta solo entra en tu página cuando tú mismo la escaneas o la pegas. Primero se sigue intentando una conexión WebRTC directa, como siempre. Si no se puede establecer, ambos dispositivos acceden a Tor en lugar de a la red abierta: se coordinan mediante relays de Nostr que funcionan como servicios onion, y esta pestaña publica un servicio onion de Tor que lleva el archivo cifrado, de hasta 100 MiB. Para eso ambos dispositivos necesitan internet, y el receptor empieza a iniciar Tor en cuanto recibe tu código; así que este no es el caso sin conexión y en la misma red que cubre el Intercambio por código normal. Iniciar Tor en un navegador tarda un rato la primera vez, y esto falla más a menudo que el respaldo por relays normal.',
-  });
   const codeModeHowItWorksDescription = t({
     en: 'The code is obfuscated, not encrypted, so hand it only to the intended recipient; it authenticates the ECDH exchange. The reply only enters your page when you scan or paste it yourself. With internet, STUN helps find a direct route. Without internet, devices can connect on the same LAN. If no direct route exists and the code named usable relays, public Nostr relays can carry an encrypted file up to 100 MiB; this fallback remains best-effort.',
     es: 'El código está ofuscado, no cifrado, así que dáselo solo al receptor previsto; autentica el intercambio ECDH. La respuesta solo entra en tu página cuando tú mismo la escaneas o la pegas. Con internet, STUN ayuda a encontrar una ruta directa. Sin internet, los dispositivos pueden conectarse en la misma red local. Si no hay ruta directa y el código indicaba relays utilizables, los relays públicos de Nostr pueden llevar un archivo cifrado de hasta 100 MiB; este respaldo funciona sin garantías.',
@@ -191,8 +155,6 @@ export function SendTab() {
       selectedFiles,
       transferMode,
       torBridge,
-      anonymousSignaling: anonymousSignalingActive,
-      anonymousRelay: anonymousRelayActive,
     });
     // Navigate to transfer page
     navigate('/send/transfer');
@@ -423,15 +385,10 @@ export function SendTab() {
         {isOverLimit && (
           <p className="text-xs text-destructive">
             {usesTorTransport
-              ? transferMode === 'tor'
-                ? t({
-                    en: `Total size exceeds the ${formatFileSize(sizeLimit)} limit of the Tor transport`,
-                    es: `El tamaño total supera el límite de ${formatFileSize(sizeLimit)} del transporte por Tor`,
-                  })
-                : t({
-                    en: `Total size exceeds the ${formatFileSize(sizeLimit)} limit of the anonymous fallback's Tor transport`,
-                    es: `El tamaño total supera el límite de ${formatFileSize(sizeLimit)} del transporte por Tor del respaldo anónimo`,
-                  })
+              ? t({
+                  en: `Total size exceeds the ${formatFileSize(sizeLimit)} limit of the Tor transport`,
+                  es: `El tamaño total supera el límite de ${formatFileSize(sizeLimit)} del transporte por Tor`,
+                })
               : t({
                   en: `Total size exceeds the ${formatFileSize(sizeLimit)} limit`,
                   es: `El tamaño total supera el límite de ${formatFileSize(sizeLimit)}`,
@@ -570,104 +527,6 @@ export function SendTab() {
         )}
       </div>
 
-      {/* Advanced options: PIN and Code Exchange have one experimental option
-          each, and the section is closed by default. */}
-      {(transferMode === 'pin' || transferMode === 'code') && (
-        <Collapsible
-          open={advancedOpen}
-          onOpenChange={setAdvancedOpen}
-          className="rounded-lg border bg-muted/30 p-3"
-        >
-          <CollapsibleTrigger className="flex w-full items-center gap-1 text-sm font-medium">
-            {t({ en: 'Advanced options', es: 'Opciones avanzadas' })}
-          </CollapsibleTrigger>
-          <CollapsibleContent className="space-y-3 pt-3">
-            {transferMode === 'pin' ? (
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="send-anonymous-signaling"
-                    className="flex items-center gap-2 text-sm font-medium cursor-pointer"
-                  >
-                    {t({
-                      en: 'Anonymous signaling',
-                      es: 'Señalización anónima',
-                    })}
-                    <span className="rounded-full border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                      {t({ en: 'Experimental', es: 'Experimental' })}
-                    </span>
-                  </label>
-                  <p className="text-xs text-muted-foreground">
-                    {t({
-                      en: "Routes the handshake through Tor inside your browser to relays run as onion services, so no Nostr relay sees your IP address. Your PIN comes out longer, and that length is how the recipient's page knows to look on the same relays — they do not have to turn anything on, or even know this exists. It starts much more slowly and is less reliable. It does not anonymize a direct file transfer: that is still a WebRTC connection, so your recipient and the STUN services see the same network metadata as always. If no direct connection can be made, the file goes through Tor rather than public relays.",
-                      es: 'Envía la negociación por Tor, dentro de tu navegador, a relays que funcionan como servicios onion, así que ningún relay de Nostr ve tu dirección IP. Tu PIN sale más largo, y esa longitud es lo que indica a la página del receptor que busque en los mismos relays: no tiene que activar nada, ni siquiera saber que esto existe. Arranca mucho más despacio y es menos fiable. No anonimiza una transferencia directa del archivo: sigue siendo una conexión WebRTC, así que el receptor y los servicios STUN ven los mismos metadatos de red de siempre. Si no se puede establecer una conexión directa, el archivo pasa por Tor en lugar de por relays públicos.',
-                    })}
-                  </p>
-                </div>
-                <Switch
-                  id="send-anonymous-signaling"
-                  checked={anonymousSignaling}
-                  onCheckedChange={setAnonymousSignaling}
-                  className="mt-0.5"
-                />
-              </div>
-            ) : (
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="send-anonymous-relay"
-                    className="flex items-center gap-2 text-sm font-medium cursor-pointer"
-                  >
-                    {t({
-                      en: 'Anonymous signaling and relay',
-                      es: 'Señalización y relay anónimos',
-                    })}
-                    <span className="rounded-full border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                      {t({ en: 'Experimental', es: 'Experimental' })}
-                    </span>
-                  </label>
-                  <p className="text-xs text-muted-foreground">
-                    {t({
-                      en: "Keeps the fallback off the clearnet. Your code is carried by hand either way, so the exchange itself is unchanged — what moves is what happens when no direct connection can be made: the two pages coordinate over Nostr relays run as onion services, reached through Tor, and the file travels through a Tor onion service this tab publishes instead of public Nostr storage relays. The code says which kind it is, so the recipient's page follows it without turning anything on, and starts bootstrapping Tor the moment they take the code in — that is the slow part. There is no second address or password for you to pass on: both come out of the code you already handed over. Both devices need internet to reach Tor at all, so unlike ordinary Code Exchange this is not something two devices can do on a network with none. Expect it to be slower and to fail more often. It does not anonymize a direct connection: that is still WebRTC, so your recipient and the STUN services see the same network metadata as always.",
-                      es: 'Mantiene el respaldo fuera de la red abierta. Tu código se lleva a mano en cualquier caso, así que el intercambio en sí no cambia; lo que cambia es lo que ocurre cuando no se puede establecer una conexión directa: las dos páginas se coordinan mediante relays de Nostr que funcionan como servicios onion, a los que se llega por Tor, y el archivo viaja por un servicio onion de Tor que publica esta pestaña en lugar de por relays públicos de almacenamiento de Nostr. El código indica de qué tipo es, así que la página del receptor lo sigue sin activar nada, y empieza a iniciar Tor en cuanto recibe el código: esa es la parte lenta. No hay una segunda dirección ni contraseña que tengas que pasar: ambas salen del código que ya entregaste. Ambos dispositivos necesitan internet para llegar a Tor, así que, a diferencia del Intercambio por código normal, esto no se puede hacer entre dos dispositivos en una red sin internet. Espera que sea más lento y que falle más a menudo. No anonimiza una conexión directa: sigue siendo WebRTC, así que el receptor y los servicios STUN ven los mismos metadatos de red de siempre.',
-                    })}
-                  </p>
-                </div>
-                <Switch
-                  id="send-anonymous-relay"
-                  checked={anonymousRelay}
-                  onCheckedChange={setAnonymousRelay}
-                  className="mt-0.5"
-                />
-              </div>
-            )}
-            {usesTorBridge && (
-              <div className="space-y-2 rounded-md border bg-background/60 p-3">
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">
-                    {t({
-                      en: 'How this tab reaches Tor',
-                      es: 'Cómo llega esta pestaña a Tor',
-                    })}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {t({
-                      en: 'Every circuit starts at a Snowflake bridge. Your recipient picks this for their own device; the two choices are independent.',
-                      es: 'Cada circuito empieza en un puente Snowflake. El receptor elige esto para su propio dispositivo; las dos elecciones son independientes.',
-                    })}
-                  </p>
-                </div>
-                <TorBridgeChoice
-                  value={torBridge}
-                  onChange={setTorBridge}
-                  idPrefix="send-anonymous-bridge"
-                />
-              </div>
-            )}
-          </CollapsibleContent>
-        </Collapsible>
-      )}
-
       {/* How it works info box */}
       <div className="rounded-lg bg-gradient-to-br from-primary/5 to-accent/5 border border-primary/10 p-4">
         <div className="flex items-start gap-3">
@@ -686,9 +545,7 @@ export function SendTab() {
                     es: 'Muestra tu PIN al receptor (como un código QR que escanea, o en voz alta) para que pueda conectarse y descifrar tus archivos.',
                   })}
                   <br />
-                  {anonymousSignalingActive
-                    ? anonymousSignalingHowItWorksDescription
-                    : pinModeHowItWorksDescription}
+                  {pinModeHowItWorksDescription}
                 </>
               )}
               {transferMode === 'code' && (
@@ -698,9 +555,7 @@ export function SendTab() {
                     es: 'Pasa al receptor el código de conexión (por código QR o copiando y pegando) para establecer la sesión de transferencia.',
                   })}
                   <br />
-                  {anonymousRelayActive
-                    ? anonymousRelayHowItWorksDescription
-                    : codeModeHowItWorksDescription}
+                  {codeModeHowItWorksDescription}
                 </>
               )}
               {transferMode === 'tor' && (

@@ -122,11 +122,7 @@ export function SendTransferPage() {
         // PIN Exchange uses the fixed signaling set. The Code Exchange
         // Nostr-file route resolves its own cached/discovered fallbacks, so a
         // failed fixed-set preflight must not block it before that can run.
-        // Anonymous signaling uses neither set: its relays are onion services
-        // reached through Tor, so probing the clearnet pool would answer a
-        // question it never asks — and would do it from this tab's own IP
-        // address, which is the one thing the mode exists to avoid.
-        if (config.transferMode === 'pin' && !config.anonymousSignaling) {
+        if (config.transferMode === 'pin') {
           if (cancelled) return;
           setStep('checking');
           const result = await testRelayAvailability();
@@ -195,19 +191,7 @@ export function SendTransferPage() {
     startedRef.current = true;
     setStep('active');
 
-    if (activeHook.type === 'pin') {
-      void activeHook.hook.send(transferSource, {
-        anonymous: config.anonymousSignaling,
-        bridge: config.torBridge,
-      });
-    } else if (activeHook.type === 'code') {
-      void activeHook.hook.send(transferSource, {
-        anonymousRelay: config.anonymousRelay,
-        bridge: config.torBridge,
-      });
-    } else {
-      void activeHook.hook.send(transferSource);
-    }
+    void activeHook.hook.send(transferSource);
   }, [step, transferSource, config, activeHook]);
 
   // Track completion - sync local step with hook state
@@ -243,16 +227,9 @@ export function SendTransferPage() {
     }
     // Update config to Code Exchange and restart the transfer flow.
     startedRef.current = false;
-    // `anonymousSignaling` is a PIN Exchange flag, so the switch drops it
-    // rather than carrying one no hook downstream would read. Code Exchange's
-    // own Tor option is not turned on in its place: this is a rescue from a
-    // failed PIN transfer, and it should not silently commit the tab to a
-    // bootstrap the user never asked for.
     setConfig({
       ...config,
       transferMode: 'code',
-      anonymousSignaling: false,
-      anonymousRelay: false,
     });
     setStep('checking');
     setError(null);

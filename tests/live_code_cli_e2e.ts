@@ -12,14 +12,9 @@
 //   folder     a folder and a file, which arrive as one ZIP in --out
 //   relay      a file with the receiver simulating no direct route, so it
 //              goes through the public Nostr relays the code names
-//   anonymous  the same through Tor: the anonymous fallback's onion relays
-//              and an onion service; a Tor bootstrap on both sides, so slow,
-//              and not run unless asked for
 //
 // Environment:
 //   SCENARIOS   comma-separated scenarios to run (default direct,folder,relay)
-//   BRIDGE      the Snowflake bridge the anonymous scenario reaches Tor
-//               through, websocket (default) or webrtc
 //   TIMEOUT_MS  how long each transfer may take (default 480000)
 //   VERBOSE     set to 1 to run both processes with --verbose
 
@@ -44,9 +39,9 @@ import {
   withTimeout,
 } from './support/live-harness.ts';
 
-const KNOWN_SCENARIOS = ['direct', 'folder', 'relay', 'anonymous'];
+const KNOWN_SCENARIOS = ['direct', 'folder', 'relay'];
 const SCENARIOS = new Set(
-  (process.env.SCENARIOS ?? 'direct,folder,relay')
+  (process.env.SCENARIOS ?? KNOWN_SCENARIOS.join(','))
     .split(',')
     .map((s) => s.trim()),
 );
@@ -61,16 +56,6 @@ if (unknown.length > 0 || SCENARIOS.size === 0) {
   );
 }
 const TIMEOUT_MS = Number(process.env.TIMEOUT_MS ?? 8 * 60_000);
-const KNOWN_BRIDGES = ['websocket', 'webrtc'];
-const BRIDGE = process.env.BRIDGE ?? 'websocket';
-// Checked here rather than left to the CLI: the anonymous scenario runs last,
-// so an unusable value would otherwise surface minutes in, as a sender that
-// exited before printing its code.
-if (!KNOWN_BRIDGES.includes(BRIDGE)) {
-  throw new Error(
-    `BRIDGE must be ${KNOWN_BRIDGES.join(' or ')}, not ${JSON.stringify(BRIDGE)}`,
-  );
-}
 const VERBOSE = process.env.VERBOSE === '1' ? ['--verbose'] : [];
 
 // Through realpath: on macOS the temporary directory is reached through a
@@ -182,19 +167,13 @@ async function transfer(
   inbox: string,
   options: {
     viaOut?: boolean;
-    senderArgs?: string[];
     receiverArgs?: string[];
   } = {},
 ): Promise<string> {
   // Emptied first: a retried scenario must not meet what its first try left.
   await rm(inbox, { recursive: true, force: true });
   await mkdir(inbox);
-  const sender = runCli('sender', [
-    'send',
-    '--code',
-    ...paths,
-    ...(options.senderArgs ?? []),
-  ]);
+  const sender = runCli('sender', ['send', '--code', ...paths]);
   const offer = await codeFrom(sender, 'sender');
   say(`the sender's code is ${offer.length} characters`);
 
@@ -313,14 +292,6 @@ try {
   if (SCENARIOS.has('relay')) {
     await run('relay', () =>
       oneFile('relay', 600_000, { receiverArgs: ['--simulate-no-direct'] }),
-    );
-  }
-  if (SCENARIOS.has('anonymous')) {
-    await run('anonymous', () =>
-      oneFile('anonymous', 600_000, {
-        senderArgs: ['--anonymous', '--bridge', BRIDGE],
-        receiverArgs: ['--simulate-no-direct', '--bridge', BRIDGE],
-      }),
     );
   }
   console.log(

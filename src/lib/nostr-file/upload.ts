@@ -10,6 +10,7 @@ import {
   CONTROL_PROBE_TIMEOUT_MS,
   CONTROL_RELAY_COUNT,
   CONTROL_RESERVE_COUNT,
+  MAX_RELAY_URL_LENGTH,
   MIN_CONTROL_RELAYS,
   MIN_UPLOAD_RELAYS,
   PUBLISH_BACKOFF_BASE_MS,
@@ -138,7 +139,11 @@ function storageExclusion(
   );
   return (url: string) => {
     const normalized = normalizeRelayUrl(url);
-    return normalized === null || excluded.has(normalized);
+    return (
+      normalized === null ||
+      normalized.length > MAX_RELAY_URL_LENGTH ||
+      excluded.has(normalized)
+    );
   };
 }
 
@@ -425,7 +430,9 @@ export async function resolveTransferRelays(
   },
 ): Promise<TransferRelaySelection> {
   const { stats } = opts;
-  const seeds = canonicalUrls(opts.seeds ?? [...DEFAULT_RELAYS]);
+  const seeds = canonicalUrls(opts.seeds ?? [...DEFAULT_RELAYS]).filter(
+    (url) => url.length <= MAX_RELAY_URL_LENGTH,
+  );
   const throwIfCancelled = () => {
     if (opts.isCancelled()) throw new NostrFileCancelledError();
   };

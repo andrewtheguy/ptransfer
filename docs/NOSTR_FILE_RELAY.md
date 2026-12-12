@@ -1,13 +1,9 @@
 # Nostr File Relay Architecture
 
-The Nostr file relay is the **ordinary Code Exchange data-path fallback** — the stand-in
+The Nostr file relay is the **Code Exchange data-path fallback** — the stand-in
 for TURN. It serves PIN Exchange too, which carries a Code Exchange offer and answer over
 its sealed handshake ([INTEROP_PROTOCOL.md §4.8](INTEROP_PROTOCOL.md#48-carried-codes)):
-whatever carried the offer, a `relays` list in it selects this fallback. The sender can
-select the experimental Tor-backed fallback instead; that variant is documented in
-[CODE_EXCHANGE.md](CODE_EXCHANGE.md#anonymous-signaling-and-relay-experimental), and it is
-the one an anonymous PIN's offer always asks for.
-Within ordinary Code Exchange, when a direct WebRTC connection between the two devices
+in either mode, a `relays` list in the offer selects this fallback. When a direct WebRTC connection
 cannot be established, an eligible encrypted file (up to 100 MiB) automatically attempts
 delivery through public Nostr relays. There is no separate action after connection failure,
 and **nothing is uploaded ahead of time** — the file engine runs only once the direct
@@ -31,8 +27,7 @@ or wherever `PTRANSFER_RELAY_CACHE` names, or in memory for one run when it
 is `off`.
 Nothing on the wire depends on the cache either way: it changes which candidates are tried first, never what is
 published or how it is read back. An offer names no relays when its sender could not
-prove enough of them, or when it is an anonymous offer, and then there is no
-clearnet fallback for that transfer. For the user-facing guide see
+prove enough of them. In that case the transfer requires a direct route. For the user-facing guide see
 [CODE_EXCHANGE.md](CODE_EXCHANGE.md); for the wire specification of the
 exchange that selects it see
 [CODE_EXCHANGE_PROTOCOL.md](CODE_EXCHANGE_PROTOCOL.md); for how this mode fits

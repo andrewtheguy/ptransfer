@@ -8,11 +8,7 @@ import {
   type SendReport,
   startSenderFallback,
 } from '@/lib/code-exchange/send';
-import {
-  describeSendSource,
-  torFallbackRefusal,
-} from '@/lib/code-exchange/source';
-import { createTorProgress } from '@/lib/code-exchange/tor-progress';
+import { describeSendSource } from '@/lib/code-exchange/source';
 import {
   generateMutualClipboardData,
   type SignalingPayload,
@@ -20,11 +16,9 @@ import {
 import { TRANSFER_EXPIRATION_MS } from '@/lib/crypto';
 import type { DuplexChannel } from '@/lib/duplex-channel';
 import { type Localized, t } from '@/lib/i18n';
-import { AnonymousSignalingTransport } from '@/lib/nostr/anonymous-transport';
 import type { TransferSource } from '@/lib/transfer-source';
 import type { WebRTCConnection } from '@/lib/webrtc';
 import { onInterrupt } from '../interrupt';
-import { bootstrapTor, type TorOptions } from '../tor/bootstrap';
 import type { Presenter } from '../ui/presenter';
 import { createCliHost } from './host';
 
@@ -49,26 +43,17 @@ const ANSWER_MISMATCH: Localized = {
 
 export interface CodeSendOptions {
   content: TransferSource;
-  /** Relay through Tor rather than public Nostr relays when no direct route opens. */
-  anonymous: boolean;
-  /** How to reach Tor, for the anonymous fallback. */
-  torOptions: TorOptions;
   cacheDir: string;
-  verbose: boolean;
   /** Where the offer is shown and the receiver's response comes back from. */
   presenter: Presenter;
 }
 
 export async function sendByCode(options: CodeSendOptions): Promise<number> {
-  const { content, anonymous, presenter } = options;
+  const { content, presenter } = options;
   const say = (line: string) => presenter.say(line);
   const described = describeSendSource(content);
   if ('error' in described) throw new Error(described.error);
   const { metadata } = described;
-  // The fallback's ceiling is checked on the selection, before an offer asks
-  // for a fallback that could not carry it.
-  const torRefusal = anonymous ? torFallbackRefusal(content) : null;
-  if (torRefusal) throw new Error(torRefusal);
 
   const host = await createCliHost({
     cacheDir: options.cacheDir,
@@ -81,7 +66,6 @@ export async function sendByCode(options: CodeSendOptions): Promise<number> {
   let rtc: WebRTCConnection | null = null;
   let channel: DuplexChannel | null = null;
   let fallback: SenderFallback | null = null;
-  let transport: AnonymousSignalingTransport | null = null;
   const teardown = async (cancelled: boolean) => {
     const closingRtc = rtc;
     const closingChannel = channel;
@@ -89,8 +73,6 @@ export async function sendByCode(options: CodeSendOptions): Promise<number> {
     channel = null;
     fallback?.close();
     fallback = null;
-    transport?.close();
-    transport = null;
     if (!cancelled) {
       // A transfer that finished or failed has already said what happened.
       closingRtc?.close();
@@ -125,29 +107,9 @@ export async function sendByCode(options: CodeSendOptions): Promise<number> {
   };
 
   try {
-    // The Tor client behind the anonymous fallback bootstraps behind the
-    // exchange, as it does in the tab: a bootstrap is the slow part, and by
-    // the time the direct route is known to be dead the receiver is waiting.
-    // Its progress is held until the fallback needs it, rather than written
-    // over the prompt for the response.
-    const torProgress = createTorProgress();
-    if (anonymous) {
-      transport = new AnonymousSignalingTransport({
-        bootstrap: () =>
-          bootstrapTor({
-            ...options.torOptions,
-            verbose: options.verbose,
-            say: (line) => {
-              torProgress.push(line);
-              if (options.verbose) presenter.status(`[tor] ${line}`);
-            },
-          }),
-      });
-    }
     const prepared = startSenderFallback({
-      kind: anonymous ? 'anonymous' : 'relay',
+      fileSize: metadata.fileSize,
       host,
-      transport,
       isCancelled,
     });
     fallback = prepared;
@@ -195,8 +157,8 @@ export async function sendByCode(options: CodeSendOptions): Promise<number> {
     if (offer.fallback.kind === 'none') {
       say(
         t({
-          en: 'No relays could be proven for a fallback, so this transfer needs a direct connection.',
-          es: 'No se pudo comprobar ningún relay para el respaldo, así que esta transferencia necesita una conexión directa.',
+          en: 'This transfer needs a direct connection because relay fallback is unavailable.',
+          es: 'Esta transferencia necesita una conexión directa porque el respaldo por relays no está disponible.',
         }),
       );
     }
@@ -258,7 +220,6 @@ export async function sendByCode(options: CodeSendOptions): Promise<number> {
       content,
       metadata,
       fallback,
-      torProgress: transport ? torProgress : null,
       isCancelled,
       report,
       answerMismatchMessage: t(ANSWER_MISMATCH),
