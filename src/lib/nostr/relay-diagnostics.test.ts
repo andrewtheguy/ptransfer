@@ -1,5 +1,6 @@
 import { finalizeEvent, generateSecretKey } from 'nostr-tools';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../i18n';
 import { EVENT_KIND_FILE_CHUNK } from '../nostr-file/constants';
 import { KIND_RELAY_DISCOVERY } from '../nostr-file/relay-pool';
 import {
@@ -27,6 +28,8 @@ class FakeRelay {
   static instances: FakeRelay[] = [];
   static behaviour: {
     open?: boolean | 'hang';
+    /** Open only after this long, unless the socket was closed first. */
+    openAfterMs?: number;
     closeCode?: number;
     closeReason?: string;
     accept?: (kind: number) => { ok: boolean; reason?: string };
@@ -52,10 +55,19 @@ class FakeRelay {
   onmessage: ((ev: { data: string }) => void) | null = null;
 
   private published: StoredEvent[] = [];
+  private closed = false;
 
   constructor(url: string | URL) {
     this.url = String(url);
     FakeRelay.instances.push(this);
+    const { openAfterMs } = FakeRelay.behaviour;
+    if (openAfterMs !== undefined) {
+      // As a real socket: one closed while still connecting never opens.
+      setTimeout(() => {
+        if (!this.closed) this.onopen?.();
+      }, openAfterMs);
+      return;
+    }
     queueMicrotask(() => {
       if (FakeRelay.behaviour.open === 'hang') return;
       if (FakeRelay.behaviour.open === false) {
@@ -75,6 +87,8 @@ class FakeRelay {
   }
 
   send(raw: string): void {
+    // As a real socket: nothing sent after the close is answered.
+    if (this.closed) return;
     const frame = JSON.parse(raw) as Frame;
     this.sent.push(frame);
     const [type] = frame;
@@ -95,6 +109,7 @@ class FakeRelay {
         if (event.kind === kind) this.reply(['EVENT', subscription, event]);
       }
       if (closeAfterServing !== undefined) {
+        this.closed = true;
         this.onclose?.({ code: 1000, reason: closeAfterServing });
         return;
       }
@@ -119,7 +134,9 @@ class FakeRelay {
     }
   }
 
-  close(): void {}
+  close(): void {
+    this.closed = true;
+  }
 }
 
 const RELAY = 'wss://relay.example';
@@ -236,6 +253,38 @@ describe('probeSignalingRelay', () => {
     const readControl = result.codeExchange.steps[1];
     expect(readControl.status).toBe('failed');
     expect(readControl.detail).toBe('served altered content');
+  });
+
+  // A silent close has no reason of the relay's to show, so the one shown is
+  // made up here and has to be in the reader's language.
+  it('translates the reason it makes up for a silent close', async () => {
+    FakeRelay.behaviour = { closeAfterServing: '' };
+    setLocale('es');
+    try {
+      const result = await probeSignalingRelay(RELAY);
+      expect(result.connect.status).toBe('ok');
+      expect(result.pinExchange.passed).toBe(false);
+      expect(result.pinExchange.steps[2]).toMatchObject({
+        status: 'failed',
+        detail: 'cerrado (código 1000)',
+      });
+    } finally {
+      setLocale('en');
+    }
+  });
+
+  it('keeps the reason a relay gave for closing as it was sent', async () => {
+    FakeRelay.behaviour = { closeAfterServing: 'going away' };
+    setLocale('es');
+    try {
+      const result = await probeSignalingRelay(RELAY);
+      expect(result.pinExchange.steps[2]).toMatchObject({
+        status: 'failed',
+        detail: 'going away',
+      });
+    } finally {
+      setLocale('en');
+    }
   });
 
   // One problem must read as one problem: a relay that never opened has not
@@ -512,6 +561,61 @@ describe('probeDiscoveryRelay', () => {
     expect(result.discovery.steps[0]).toMatchObject({
       status: 'ok',
       detail: '1 event · going away',
+    });
+  });
+
+  // A silent close has no reason of the relay's to show, so the one shown is
+  // made up here and has to be in the reader's language.
+  it('translates the reason it makes up for a silent close', async () => {
+    FakeRelay.behaviour = {
+      stored: [discoveryEvent('wss://one.example')],
+      closeAfterServing: '',
+    };
+    setLocale('es');
+    try {
+      const result = await probeDiscoveryRelay(RELAY);
+      expect(result.discovery.steps[0]).toMatchObject({
+        status: 'ok',
+        detail: '1 evento · cerrado (código 1000)',
+      });
+    } finally {
+      setLocale('en');
+    }
+  });
+
+  // Discovery gives a relay 7 seconds to connect, so a relay slower than
+  // that is one a transfer never hears from, whatever it would have served.
+  describe('with a relay that is slow to connect', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('fails one that takes longer than discovery waits', async () => {
+      FakeRelay.behaviour = {
+        openAfterMs: 9000,
+        stored: [discoveryEvent('wss://one.example')],
+      };
+      const pending = probeDiscoveryRelay(RELAY);
+      await vi.advanceTimersByTimeAsync(9000);
+      const result = await pending;
+      expect(result.connect.status).toBe('failed');
+      expect(result.connect.detail).toContain('timed out');
+      expect(result.discovery.passed).toBe(false);
+    });
+
+    it('passes one that connects just inside that wait', async () => {
+      FakeRelay.behaviour = {
+        openAfterMs: 6900,
+        stored: [discoveryEvent('wss://one.example')],
+      };
+      const pending = probeDiscoveryRelay(RELAY);
+      await vi.advanceTimersByTimeAsync(6900);
+      const result = await pending;
+      expect(result.connect.status).toBe('ok');
+      expect(result.discovery.passed).toBe(true);
     });
   });
 

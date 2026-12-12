@@ -41,6 +41,17 @@ const PROBE_EXPIRATION_SEC = 60;
  */
 const HTTPS_FALLBACK_TIMEOUT_MS = 5000;
 
+/**
+ * How long discovery lets a relay take to connect. It is not a setting of
+ * ours: nostr-tools derives it from the page's wait when a query opens the
+ * socket, by this rule. The discovery check uses the same budget, so a relay
+ * too slow for a transfer cannot pass here.
+ */
+const DISCOVERY_CONNECT_TIMEOUT_MS = Math.max(
+  DISCOVERY_PAGE_MAX_WAIT_MS * 0.8,
+  DISCOVERY_PAGE_MAX_WAIT_MS - 1000,
+);
+
 const PIN_READ_BACK_SUB = 'pin-readback';
 const CODE_READ_BACK_SUB = 'code-readback';
 const DISCOVERY_SUB = 'discovery';
@@ -391,11 +402,20 @@ async function runSocketProbe(
     };
 
     socket.onclose = (event) => {
-      const reason = event.reason || `closed (code ${event.code})`;
       if (!opened) {
         connect.status = 'failed';
-        connect.detail = reason;
+        // English on purpose: `describeConnectFailure` recognizes this text
+        // as saying nothing and puts its own translated wording in its place.
+        connect.detail = event.reason || `closed (code ${event.code})`;
       }
+      // A reason the relay gave is its own words and stays as sent; the one
+      // made up here for a silent close is ours, so it is translated.
+      const reason =
+        event.reason ||
+        t({
+          en: `closed (code ${event.code})`,
+          es: `cerrado (código ${event.code})`,
+        });
       for (const step of steps) {
         if (step === connect || step.status !== 'skipped' || step.detail) {
           continue;
@@ -591,7 +611,7 @@ export interface DiscoveryProbeResult {
  */
 export async function probeDiscoveryRelay(
   url: string,
-  timeoutMs: number = PROBE_TIMEOUT_MS,
+  timeoutMs: number = DISCOVERY_CONNECT_TIMEOUT_MS,
   queryWaitMs: number = DISCOVERY_PAGE_MAX_WAIT_MS,
 ): Promise<DiscoveryProbeResult> {
   const result = await runDiscoveryProbe(url, timeoutMs, queryWaitMs);
@@ -751,12 +771,21 @@ async function runDiscoveryProbe(
     };
 
     socket.onclose = (event) => {
-      const reason = event.reason || `closed (code ${event.code})`;
       if (opened) {
-        cutShort(reason);
+        // A reason the relay gave is its own words and stays as sent; the
+        // one made up here for a silent close is ours, so it is translated.
+        cutShort(
+          event.reason ||
+            t({
+              en: `closed (code ${event.code})`,
+              es: `cerrado (código ${event.code})`,
+            }),
+        );
       } else {
         connect.status = 'failed';
-        connect.detail = reason;
+        // English on purpose: `describeConnectFailure` recognizes this text
+        // as saying nothing and puts its own translated wording in its place.
+        connect.detail = event.reason || `closed (code ${event.code})`;
       }
       finish();
     };
@@ -903,7 +932,7 @@ export async function probeSignalingRelays(
 /** The discovery pool's counterpart: every relay reported, in the order given. */
 export async function probeDiscoveryRelays(
   urls: readonly string[],
-  timeoutMs: number = PROBE_TIMEOUT_MS,
+  timeoutMs: number = DISCOVERY_CONNECT_TIMEOUT_MS,
   queryWaitMs: number = DISCOVERY_PAGE_MAX_WAIT_MS,
 ): Promise<DiscoveryProbeResult[]> {
   return await Promise.all(
