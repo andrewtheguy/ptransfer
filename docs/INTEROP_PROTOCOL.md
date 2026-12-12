@@ -232,11 +232,13 @@ as the HKDF salt and a distinct info label:
 | Signaling key | `ptransfer:nostr-session:v4:signals` | AES-256-GCM key |
 | Confirmation code | see §5 | 5 bytes |
 
-There is no PAKE content key. The file is encrypted under the content key of
-the Code Exchange session the handshake carries (§4.8) — the ECDH derivation
-of [CODE_EXCHANGE_PROTOCOL.md §3](CODE_EXCHANGE_PROTOCOL.md#3-key-schedule) —
-and so is everything the relay fallback derives. The PAKE's part is to
-authenticate the two codes that agreement rides in.
+The PAKE authenticates the offer and answer carried in §4.8. Both peers
+derive the [direct transfer content key](CODE_EXCHANGE_PROTOCOL.md#3-key-schedule)
+and the [relay session](CODE_EXCHANGE_PROTOCOL.md#51-the-derived-session)
+independently from the same ECDH shared secret and offer salt using distinct
+HKDF labels. The relay derivation yields a transfer ID and a file key.
+A second HKDF step derives a separate control key from the file key using
+the UTF-8 encoding of the transfer ID as salt.
 
 **AES-GCM framing** for sealed handshake payloads and carried codes:
 

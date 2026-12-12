@@ -644,13 +644,11 @@ hand, and a PIN Exchange one over the PIN session's own signaling relays — and
 so the data-path fallback described below has a proven control channel the moment the
 direct WebRTC attempt fails.
 
-When the fallback is prepared is the one thing the two modes do differently.
-`startSenderFallback` (`src/lib/code-exchange/send.ts`) owns all of it, and Code Exchange
-starts it as it starts building the offer. PIN Exchange starts it the moment its transfer
-starts, behind the PIN on screen: a receiver takes minutes to claim, confirm, and read a
-code aloud, and the relay proof, the storage ring, and the sweep behind them run in that
-wait rather than after it, so the offer is ready to go the moment the confirmation code
-matches.
+`startSenderFallback` (`src/lib/code-exchange/send.ts`) skips relay preparation
+when the advertised size exceeds 100 MiB. For eligible files, Code Exchange
+starts preparation while building the offer. PIN Exchange starts it as soon
+as the transfer begins, so relay verification and storage selection can run
+while the receiver claims the PIN and reads the confirmation code aloud.
 
 - **Relay selection (`resolveTransferRelays`, `src/lib/nostr-file/upload.ts`).**
   Reused whole from the storage transfer, so the exchange inherits its exact
@@ -752,7 +750,7 @@ Both WebRTC modes run the Code Exchange session in `src/lib/code-exchange/` — 
 
 **PIN Exchange sender** (`src/lib/pin-exchange/send.ts`, driven by `use-pin-send.ts` or `cli/pin/send.ts`):
 1. Read content; generate transfer salt and ephemeral Nostr identity.
-2. Start preparing the fallback at once (`startSenderFallback`): proving the offer's control relays, then the storage ring and the sweep behind it. It runs behind the PIN on screen
+2. For files up to 100 MiB, `startSenderFallback` verifies control relays, prepares the storage ring and continues probing while the PIN is on screen. Larger files still use Nostr for PIN signaling but require a direct file transfer.
 3. Rotate: every 2 minutes mint a fresh PIN, start a fresh SPAKE2 run, and publish a plaintext rendezvous event carrying the blinded element (up to 30 minutes)
 4. On each incoming claim, route by its plaintext target to the single retained generation whose current element it names, consume that element (single-use, budgeted by `CLAIM_VERIFY_LIMIT`), finish the PAKE against the claimant's element and try the sealed body; first verified claim locks the transfer, a failed claim triggers a replacement rendezvous publish (invalid claims are otherwise ignored)
 5. Derive the signals key and the confirmation code from the winning session's root; publish the confirm (sealed metadata included) immediately, and start building the Code Exchange offer
@@ -774,8 +772,8 @@ Both WebRTC modes run the Code Exchange session in `src/lib/code-exchange/` — 
 
 **`use-code-send.ts`** - Sender logic (Code Exchange):
 1. Validate the lazy transfer source and its estimated size (`describeSendSource`).
-2. `startSenderFallback` verifies public control relays and prepares storage relays without reading file data.
-3. Generate the ECDH keypair and salt, create the WebRTC offer, and gather ICE candidates while that runs (`createSenderOffer`)
+2. For files up to 100 MiB, `startSenderFallback` verifies public control relays and prepares storage relays without reading file data. Larger files skip this step.
+3. Generate the ECDH keypair and salt, create the WebRTC offer, and gather ICE candidates in parallel with any relay preparation (`createSenderOffer`).
 4. Obfuscate the offer payload (salt, ECDH public key, file metadata, and the optional relay list): JSON → deflate → obfuscate → binary
 5. Display it as a multi-QR URL grid (chunked into ~400-byte URL QR codes) plus a base64 copy button
 6. Accept the receiver's answer from the scan/paste input and derive the ECDH shared secret

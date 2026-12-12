@@ -185,9 +185,16 @@ outside Tor would expose the connecting device's address to that relay.
 
 That design would add a Tor bootstrap and depend on reachable onion relays
 on both sides. It would still leave STUN and direct WebRTC outside Tor.
-pTransfer does not implement anonymous signaling. Code Exchange uses
-hand-carried codes, and PIN Exchange uses public Nostr relays. Both can
-fall back to public Nostr storage relays.
+pTransfer does not implement anonymous signaling. PIN Exchange carries
+signaling over public Nostr relays. In Code Exchange, you pass the offer
+and answer to each other by hand.
+
+For files up to 100 MiB, senders in both modes probe public Nostr relays
+while preparing the fallback, even if the direct connection later succeeds.
+In Code Exchange this starts while the sender builds the offer. The receiver
+contacts the fallback relays if the direct attempt fails or the receiver
+simulates a missing direct route. Only the fallback sends encrypted file
+pieces through public storage relays.
 
 To keep the file transfer inside Tor, choose **Tor Onion Service** or use
 `ptransfer send --tor <path>`. Share the onion address and one-time password
