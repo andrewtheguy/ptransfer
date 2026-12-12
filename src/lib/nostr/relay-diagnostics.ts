@@ -792,12 +792,15 @@ async function runDiscoveryProbe(
         query.detail = eventCount();
         finish();
       } else if (type === 'CLOSED') {
+        // The relay ended the subscription itself. Events it sent first are
+        // kept, as a transfer keeps them; a subscription refused outright
+        // sent none, and fails with the relay's reason.
         const reason = frame[2];
-        query.status = 'failed';
-        query.detail =
+        cutShort(
           typeof reason === 'string' && reason
             ? reason
-            : t({ en: 'subscription refused', es: 'suscripción rechazada' });
+            : t({ en: 'subscription refused', es: 'suscripción rechazada' }),
+        );
         finish();
       }
     };

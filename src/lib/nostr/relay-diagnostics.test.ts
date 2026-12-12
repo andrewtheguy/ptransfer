@@ -40,6 +40,8 @@ class FakeRelay {
     withholdEose?: boolean;
     /** Drop the socket once the stored events are out, with this reason. */
     closeAfterServing?: string;
+    /** End the subscription once the stored events are out, with this reason. */
+    closeSubscriptionAfterServing?: string;
   } = {};
 
   url: string;
@@ -94,6 +96,12 @@ class FakeRelay {
       }
       if (closeAfterServing !== undefined) {
         this.onclose?.({ code: 1000, reason: closeAfterServing });
+        return;
+      }
+      const closeSubscription =
+        FakeRelay.behaviour.closeSubscriptionAfterServing;
+      if (closeSubscription !== undefined) {
+        this.reply(['CLOSED', subscription, closeSubscription]);
         return;
       }
       if (FakeRelay.behaviour.withholdEose) return;
@@ -428,6 +436,38 @@ describe('probeDiscoveryRelay', () => {
     expect(query).toMatchObject({
       status: 'failed',
       detail: 'auth-required: sign in first',
+    });
+    expect(candidates).toMatchObject({
+      status: 'skipped',
+      detail: 'the query failed',
+    });
+  });
+
+  // A relay that ends the subscription itself has still served what it sent
+  // first, and a transfer keeps those events.
+  it('counts what arrived before the relay closed the subscription', async () => {
+    FakeRelay.behaviour = {
+      stored: [discoveryEvent('wss://one.example')],
+      closeSubscriptionAfterServing: 'rate-limited: slow down',
+    };
+    const result = await probeDiscoveryRelay(RELAY);
+    expect(result.discovery.passed).toBe(true);
+    const [query, candidates] = result.discovery.steps;
+    expect(query).toMatchObject({
+      status: 'ok',
+      detail: '1 event · rate-limited: slow down',
+    });
+    expect(candidates).toMatchObject({ status: 'ok', detail: '1 relay' });
+  });
+
+  it('fails a subscription closed with no reason before anything arrived', async () => {
+    FakeRelay.behaviour = { closeSubscriptionAfterServing: '' };
+    const result = await probeDiscoveryRelay(RELAY);
+    expect(result.discovery.passed).toBe(false);
+    const [query, candidates] = result.discovery.steps;
+    expect(query).toMatchObject({
+      status: 'failed',
+      detail: 'subscription refused',
     });
     expect(candidates).toMatchObject({
       status: 'skipped',
