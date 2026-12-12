@@ -1,14 +1,13 @@
 # pTransfer Protocol: PIN Exchange and the Transfer Layer
 
 This document specifies the wire protocol for PIN Exchange and the transfer
-layer every mode shares once a transport is open. The browser tab runs it
-from `src/lib`. The CLI in `cli/` runs the same transfer layer under its Tor
-commands, and PIN Exchange once that lands ([ROADMAP.md](ROADMAP.md)), so
-there is one implementation and this is its specification: where the code and
-this document disagree, this document is what the code is meant to do.
+layer used over WebRTC and Tor. The browser tab and the CLI both run the
+implementation in `src/lib`. The CLI exposes PIN Exchange through its
+terminal UI and the `send --pin` and `receive --pin` commands. Where the code
+and this specification disagree, this document defines the intended behavior.
 
 The protocol version is `PROTOCOL_VERSION` in `src/lib/protocol-version.ts`,
-separate from the app's release version. Two peers on the same protocol version
+separate from the CLI release version and the web app's build commit. Two peers on the same protocol version
 interoperate whatever releases they run; two on different ones are not
 guaranteed to. It is bumped for any change this document or another protocol
 document specifies. PIN Exchange sends it in the rendezvous (§4.3) and the
@@ -873,9 +872,10 @@ Peer-visible timeouts:
 | Sender linger after `end` | 10 s (data channel), 30 s (onion stream) |
 | Sender rotation/wait backstop | 30 min |
 
-The direct-attempt windows run from when each side has the other's code; the
-receiver's outlasts the sender's, so the sender's verdict on the route comes
-first.
+In PIN Exchange each side starts its direct attempt once it has the other
+side's code. With a fallback, the receiver waits ten seconds longer to give
+the sender time to decide whether to switch routes. Without a fallback,
+both sides allow 120 seconds.
 
 ---
 

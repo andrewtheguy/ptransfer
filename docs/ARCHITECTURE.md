@@ -32,9 +32,8 @@ It runs the same webtor-wasm Tor client under Bun, on Linux, macOS and
 Windows (phase 5 of the [roadmap](ROADMAP.md)). On Windows its terminal UI
 is tested in Windows Terminal, or anything drawing through a pseudo console
 (ConPTY), and has been checked by hand in the older console host.
-What it ships today is Code Exchange and Tor send and receive of files and
-folders, and a Tor self-check; PIN Exchange is on the
-[roadmap](ROADMAP.md).
+The CLI sends and receives files and folders through Code Exchange, PIN
+Exchange, and Tor Onion Service. It also provides a Tor self-check (`tor-test`).
 
 ## Core Principles
 
@@ -302,7 +301,7 @@ What differs is everything below it: the rendezvous is an `.onion` address plus 
 
 ### PIN Architecture
 
-The PIN Exchange PIN is a short-lived pairing code, not an encryption root. It has exactly two jobs — *locate* the sender's rendezvous event and *authenticate* the key exchange as the password in a SPAKE2 run — and it expires minutes after it is shown. Content confidentiality never rests on it. Since the PIN can be shoulder-surfed off the sender's screen, anyone who saw it can win the first-claim lock and derive a valid session — so neither the PIN nor the session it authenticates identifies *who* receives the file. That gap is closed by the confirmation code *together with an authenticated human channel*: the code proves possession of the locked session, and the sender's operator learning it from the intended receiver — before anything is sent — is what ties that session to the intended person.
+The PIN Exchange PIN is a short-lived pairing code, not an encryption root. It has exactly two jobs — *locate* the sender's rendezvous event and *authenticate* the key exchange as the password in a SPAKE2 run — and it expires minutes after it is shown. Content confidentiality never rests on it. Since the PIN can be shoulder-surfed off the sender's screen, anyone who saw it can win the first-claim lock and derive a valid session — so neither the PIN nor the session it authenticates identifies *who* receives the file. That gap is closed by the confirmation code *together with an authenticated human channel*: the code proves possession of the locked session, and the sender's operator learning it from the intended receiver — before the connection offer or file contents are sent — is what ties that session to the intended person.
 
 #### Anonymous signaling, and why it rides on the length
 
@@ -329,7 +328,7 @@ The cost is that Web Crypto cannot express the group math, so the SPAKE2 arithme
 - **Length**: 12 ungrouped characters, or 16 for the anonymous-signaling form (above). Only these two lengths are PINs; `classifyPin` returns the kind, or null.
 - **Charset**: 55 case-sensitive letters and digits, excluding ambiguous `0`, `1`, `I`, `O`, `i`, `l`, and `o`. No symbols — the code types cleanly on any mobile keyboard. Both kinds share it.
 - **Segments**: the first `PIN_LOCATOR_LENGTH` (3) characters are the **locator**, the last is a checksum over everything before it, and the 8 (16-character form: 12) in between are the **secret** data characters.
-- **Entropy**: the locator is public by construction (see below), so effective strength is 55⁸ ≈ **46.3 bits**, or 55¹² ≈ **69.5 bits** for the 16-character form — deliberately sized for a threat model with *no offline attack*, where the only guessing channel is metered online claims, which is why the shorter form is sized as it is and why the longer one buys nothing that matters.
+- **Entropy**: the locator is public by construction (see below), so effective strength is 55⁸ ≈ **46.3 bits**, or 55¹² ≈ **69.4 bits** for the 16-character form — deliberately sized for a threat model with *no offline attack*, where the only guessing channel is metered online claims, which is why the shorter form is sized as it is and why the longer one buys nothing that matters.
 - **Rotation**: the sender mints a fresh PIN (and a fresh SPAKE2 run) and publishes a new rendezvous event every `PIN_ROTATION_MS` (2 minutes). When verifying a claim, it honors only PINs minted in its current or immediately previous bucket (`PIN_ACTIVE_BUCKETS` = 2), so a PIN is usable for roughly 2–4 minutes and is dead at the end of its second bucket.
 
 #### Why the PIN is split
@@ -362,10 +361,10 @@ Successfully sealing or opening under the claim/confirm keys *is* the PAKE's key
 - **Hint properties**: the tag is 8 hex characters wide but carries at most log2(55³) ≈ **17.3 bits**, because it is a function of the locator alone. Collisions are therefore expected rather than exotic, and — unlike the previous protocol — the receiver cannot disambiguate candidates locally, because the rendezvous is plaintext and proves nothing. It claims up to `MAX_CLAIM_CANDIDATES` (8) structurally valid candidates and lets the handshake decide: only the true sender's confirm can open under one of the claimed sessions' keys. The `#h` query limit (50) leaves headroom for collision walking.
 
 #### Claim / Confirm Handshake (mutual PIN proof via PAKE key confirmation)
-The rendezvous event is **plaintext**: `transferId`, the sender's Nostr pubkey (checked against the event author), the blinded SPAKE2 element `pA`, a fresh per-rotation nonce, and relay hints. Nothing in it is PIN-testable, and the file metadata is absent because it travels inside the sealed confirm (see below). It uses regular kind 4243 so relays retain it long enough for a receiver that connects after publication to query it; a NIP-40 expiration tag requests deletion at the end of the PIN lifetime. The live handshake then runs over ephemeral kind-24243 events:
+The **plaintext** rendezvous event contains `protocolVersion`, `transferId`, the sender's Nostr pubkey (checked against the event author), the blinded SPAKE2 element `pA`, a fresh per-rotation nonce, and relay hints. Nothing in it is PIN-testable, and the file metadata is absent because it travels inside the sealed confirm (see below). It uses regular kind 4243 so relays retain it long enough for a receiver that connects after publication to query it; a NIP-40 expiration tag requests deletion at the end of the PIN lifetime. The live handshake then runs over ephemeral kind-24243 events:
 
-1. **Claim (receiver → sender)**: carries the receiver's element `pB` in plaintext (the sender needs it to finish the PAKE before any key exists) and the plaintext `target` — the transcript hash of the exact rendezvous the claim was derived against, which routes the claim to the single-use element it spends — plus a body sealed with the session claim key: `transferId`, the echoed sender nonce, a fresh receiver nonce, both peers' Nostr pubkeys, and the rendezvous transcript hash (see below). The receiver publishes one claim per rendezvous candidate it collected, and re-claims replacement rendezvous events (same transfer, same author) with a fresh `y` while waiting for the confirm, up to `MAX_CLAIM_ATTEMPTS` total claims.
-2. **Verify + lockout (sender)**: the claim's `target` routes it to the one retained generation whose current element it names — provided that generation's bucket is current-or-previous and its verification budget is not exhausted; a claim naming a spent, expired, or foreign target costs nothing. The element is consumed before verification (single-use, RFC 9382 §7), the attempt burns a unit of the generation's `CLAIM_VERIFY_LIMIT` budget (the online-guessing meter), and the sender finishes the SPAKE2 run against `pB` and tries the seal. A body that opens *and* matches the publication's nonce, the transfer id, the sender's own pubkey, the claim event's author, and the publication's transcript hash — the plaintext target routed but carries no authority; this sealed echo does — is proof the receiver knows a live PIN *and* is acting on the rendezvous this sender actually published. The bucket is checked again after the asynchronous verification so a boundary crossing cannot admit an expired claim. The **first verified claim locks the transfer** to that receiver: rotation stops, rendezvous publishing stops, retained PAKE secrets are wiped, and all other claims are ignored. A claim that fails verification consumed the element, so the sender publishes a replacement rendezvous for that generation (fresh `x`, element, and nonce; same transfer, hint, bucket, and salt) — the honest receiver that lost the race re-claims it. Invalid claims are otherwise silently ignored (transfer tags are public, so treating them as fatal would allow trivial denial of service).
+1. **Claim (receiver → sender)**: carries the receiver's element `pB` in plaintext (the sender needs it to finish the PAKE before any key exists) and the plaintext `target` — the transcript hash of the exact rendezvous the claim was derived against, which routes the claim to the single-use element it spends — plus a body sealed with the session claim key: `protocolVersion`, `transferId`, the echoed sender nonce, a fresh receiver nonce, both peers' Nostr pubkeys, and the rendezvous transcript hash (see below). The receiver publishes one claim per rendezvous candidate it collected, and re-claims replacement rendezvous events (same transfer, same author) with a fresh `y` while waiting for the confirm, up to `MAX_CLAIM_ATTEMPTS` total claims.
+2. **Verify + lockout (sender)**: the claim's `target` routes it to the one retained generation whose current element it names — provided that generation's bucket is current-or-previous and its verification budget is not exhausted; a claim naming a spent, expired, or foreign target costs nothing. The element is consumed before verification (single-use, RFC 9382 §7), the attempt burns a unit of the generation's `CLAIM_VERIFY_LIMIT` budget (the online-guessing meter), and the sender finishes the SPAKE2 run against `pB` and tries the seal. A body that opens *and* matches the publication's nonce, the transfer id, the sender's own pubkey, the claim event's author, and the publication's transcript hash — the plaintext target routed but carries no authority; this sealed echo does — is proof the receiver knows a live PIN *and* is acting on the rendezvous this sender actually published. The bucket is checked again after the asynchronous verification so a boundary crossing cannot admit an expired claim. The **first verified claim locks the transfer** to that receiver: rotation stops, rendezvous publishing stops, retained PAKE secrets are wiped, and all other claims are ignored. A claim that fails verification consumed the element, so the sender publishes a replacement rendezvous for that generation (fresh `x`, element, and nonce; same transfer, hint, bucket, and salt) — the honest receiver that lost the race re-claims it. A sealed claim that opens for this transfer but carries a missing or mismatched protocol version ends the transfer with a compatibility error. Invalid claims are otherwise silently ignored (transfer tags are public, so treating them as fatal would allow trivial denial of service).
 3. **Confirm (sender → receiver)**: published *immediately* on verification, sealed with the session confirm key. It echoes both nonces, both pubkeys, and the transcript hash, and it **delivers the file metadata** (`fileName`, `fileSize`, `mimeType`, `contentType`). This is the sender's PIN proof in the reverse direction, tells the receiver which of its claims won, and is what lets the receiver display anything at all. It is *not* gated on the confirmation code — the code gates the offer and the file bytes, which is where the harm lives. A front-runner who knew the PIN learns the metadata here, exactly as they could under the old protocol by decrypting the rendezvous.
 4. **Confirmation code (human channel)**: the receiver verifies the confirm, derives the code, and displays it; the sender parks until its operator types the matching code. See the next section.
 5. **Carried codes**: past the gate the sender publishes its Code Exchange offer sealed under the signals key, and the receiver answers it the same way ([INTEROP_PROTOCOL.md §4.8](INTEROP_PROTOCOL.md#48-carried-codes)). The sender builds the offer while its operator is typing — gathering candidates and waiting on the fallback's relays need no human — but publishes it only once the code matches, and republishes it every 5 s until an answer comes back. The receiver refuses an offer that describes a different file than the confirm delivered, or one whose fallback crosses the PIN's privacy line (a standard PIN's names clearnet relays or none; an anonymous PIN's carries `anon: true` or none); the sender checks the answer's confirmation tag exactly as Code Exchange does. From there the session is Code Exchange's: direct attempt, then the fallback.
@@ -379,7 +378,7 @@ Both sides derive the signals key from the same root (`derivePinSessionKeys`). A
 - **The mirrored guess channel**: any PAKE lets a fake *sender* extract one guess per claim the receiver sends, by publishing forged rendezvous events matching the receiver's hint. The receiver caps this at `MAX_CLAIM_CANDIDATES` (8) initial claims and `MAX_CLAIM_ATTEMPTS` (16) claims in total per attempt — ~1.9×10⁻¹³ per attempt — and each forged candidate costs the attacker a published event.
 
 #### Confirmation Code (anti front-running)
-A PIN is a value a human reads off a screen and says out loud. Anything that can see it — a shoulder-surfer, a screen share, a photo — can claim the transfer, and the first-claim lockout hands the file to whoever got there first. A PAKE cannot help with this: it proves knowledge of the PIN, which is exactly what the attacker has. The confirmation code closes the gap by moving the final go/no-go onto a channel the attacker does not control — the sender's operator learns the code from the intended receiver directly.
+A PIN is a value a human reads off a screen and says out loud. Anything that can see it — a shoulder-surfer, a screen share, a photo — can claim the transfer, and the first verified claimant receives the file metadata before the sender enters the confirmation code. A PAKE cannot help with this: it proves knowledge of the PIN, which is exactly what the attacker has. The confirmation code closes the gap by moving the final go/no-go onto a channel the attacker does not control — the sender's operator learns the code from the intended receiver directly.
 
 `deriveConfirmationCode` (`kdf.ts`) is a short authentication string: HKDF-SHA256 over the SPAKE2 root with the public per-transfer salt, info label `ptransfer:nostr-session:v4:confirmation` bound to the transfer id, both handshake nonces, the rendezvous transcript hash, and the metadata hash, truncated to 40 bits and encoded as 8 Crockford Base32 characters.
 
@@ -394,7 +393,7 @@ A PIN is a value a human reads off a screen and says out loud. Anything that can
 #### Transcript Binding (what the PAKE alone does not cover)
 The SPAKE2 transcript keys every session to the transfer id, both Nostr identities, and both elements — so a rewrapped identity, a forwarded claim, or a substituted element yields a different root and every seal fails on its own. Two things live *outside* that transcript and need explicit binding:
 
-- **The rest of the rendezvous record.** `computeRendezvousTranscriptHash` (`nostr/transcript.ts`) is SHA-256 over a canonical JSON array — a versioned label, `type`, `transferId`, `senderPubkey`, the SPAKE2 element, the nonce, the relay list, and the salt. The receiver hashes the rendezvous it acted on into its sealed claim; the sender compares against the hash of what it actually published, per generation. Any altered plaintext field — a swapped salt, a doctored relay list — is rejected automatically. The same digest feeds the confirmation-code KDF, so even a missed check would surface as two humans reading different codes. (A JSON array rather than an object so element order is fixed; JSON string escaping so no field value can forge a delimiter into another.)
+- **The rest of the rendezvous record.** `computeRendezvousTranscriptHash` (`nostr/transcript.ts`) is SHA-256 over a canonical JSON array — a versioned label, `type`, `transferId`, `senderPubkey`, the SPAKE2 element, the nonce, the relay list, and the salt. The receiver hashes the rendezvous it acted on into its sealed claim; the sender compares against the hash of what it actually published, per generation. This catches a swapped salt or doctored relay list. The hash excludes `protocolVersion` so the sender can route a claim and report a version mismatch. The receiver checks the version in the rendezvous and the sender checks it in the sealed claim. The same digest feeds the confirmation-code KDF, so even a missed check would surface as two humans reading different codes. (A JSON array rather than an object so element order is fixed; JSON string escaping so no field value can forge a delimiter into another.)
 - **The file metadata**, which no longer exists at claim time — it travels inside the sealed confirm. Its own digest, `computeTransferMetadataHash` (same canonicalization: versioned label, `contentType`, `fileName`, `fileSize`, `mimeType`), is bound into the confirmation-code KDF on both sides. The AES-GCM seal on the confirm already authenticates the metadata cryptographically; the code binding makes the string the humans compare attest to *what* is being transferred, closing the class of attack where genuine bytes are delivered under an attacker-chosen name and MIME type. (`fileSize` is a progress hint, never the wire length; the wire byte count is authenticated in-band by the `end` check in `p2p-transfer.ts`.)
 
 ### User Interface Architecture
@@ -490,15 +489,16 @@ Uses Nostr protocol for decentralized signaling between sender and receiver.
 - `events.ts`: Event creation and parsing functions
 - `client.ts`: Nostr relay connection management, including which relay-URL
   validator and connection timeout each signaling mode gets
-- `relays.ts`: The clearnet relay pool, the disjoint onion pool anonymous
-  signaling uses, and the two mirror-image URL validators
+- `relays.ts`: The public signaling pool, dedicated NIP-66 discovery relays,
+  the separate onion pool for anonymous signaling, and URL validators
 - `anonymous-transport.ts`: The browser Tor client dressed as a `WebSocket`, so
   `nostr-tools` can carry the same handshake to onion-service relays. See
   [ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md)
 - `availability.ts`: Relay availability probing (clearnet only; the anonymous
   path has nothing to preflight from this device's own address)
 - `relay-diagnostics.ts`: What each transfer method asks of one relay, run for
-  real behind the `/debug` page. Over a single socket and under one throwaway
+  real on the `/debug` page linked from the bottom of About. For each signaling
+  relay, over a single socket and under one throwaway
   key it publishes the rendezvous kind, the ephemeral handshake kind, and a
   control-sized event through the chunk codec, then reads the rendezvous and
   the control event back. That yields two independent verdicts, because the
@@ -710,15 +710,14 @@ matches.
 - **Backfill from full-size-proven discoveries.** When fewer than
   `CONTROL_RELAY_COUNT` defaults pass, storage discovery runs *early* and its
   candidates are **full-size** (`HEALTH_CHECK_PROBE_BYTES`) probed only until
-  the gap is filled — the probe early-stops at the number of missing relays, so
-  the QR waits for one discovery page plus a handful of probes, never for the
-  16-relay ring. A defunct default is thus made up by a relay proven to serve
-  real chunks, never by a weaker control-sized discovery. The control set and
-  the ring stay disjoint. Relays that passed after the gap filled and candidates
-  the probe never reached are handed on (`discovered`) so the background ring
-  preparation neither discovers nor probes them again. This is the one case
-  where storage discovery precedes the QR; it is uncommon (the defaults usually
-  pass) and is the price of a robust control channel.
+  the gap is filled or candidates run out. The sender requests one page each
+  of NIP-65 and NIP-66 events in parallel. If the dedicated NIP-66 pool yields
+  no usable candidates, it retries that query on the signaling relays. The QR
+  can appear before the 16-relay storage ring is ready.
+  Each replacement has passed a full-size probe and stays out of the storage
+  ring. The sender passes surplus healthy relays and untested candidates to
+  ring preparation in `discovered`. It reuses successful probes and tests
+  remaining candidates as needed.
 - **Deferring the backfill.** Because the backfill is the one wait before the
   QR that can run long, the Code Exchange sender may cut it short while it runs
   ("Show the code now" on the page, `s` in the terminal UI; the line interface
@@ -737,9 +736,10 @@ matches.
   not depend on it. When the defaults all passed, this discovers, full-size-probes,
   and selects the ring here; when the signaling backfill already discovered, the
   ring is selected from what it left over (`discovered`: proven relays as they
-  are, unprobed ones probed) rather than discovered twice. Either way an uncapped
-  sweep then probes the rest of the relay
-  population for as long as the exchange lasts. No file byte is involved — this
+  are, unprobed ones probed) rather than discovered twice. The background sweep can go beyond
+  the 150 foreground candidates. It requests up to 20 pages of 500 events per
+  discovery kind and probes additional candidates until it finishes or the
+  exchange ends. No file byte is involved — this
   warms the relay cache for every future transfer, and hands a failed
   direct attempt its ring ready-made rather than starting discovery only after
   WebRTC has given up. Its abort
@@ -981,7 +981,7 @@ Both receive modes reject duplicate, out-of-order, malformed, and oversized encr
 | Tor transport payload | 100 MiB (`SLOW_TRANSPORT_MAX_BYTES`) | Hard cap for both the Tor Onion Service mode and Code Exchange's anonymous fallback; a small wire-size margin accommodates compression or ZIP overhead. |
 | P2P encryption chunk size | 128 KiB | Balance of encryption overhead and streaming efficiency. |
 | Nostr relay payload chunk size | 48 KiB | Produces roughly 60 KiB of Z85 event content after nonce/tag overhead. |
-| PIN length | 12 chars (3 public locator + 8 secret data + check digit, ~46.3 effective bits) | Sized for online-only guessing: the SPAKE2 handshake leaves no offline target, the sender meters claim verifications (`CLAIM_VERIFY_LIMIT`), and the locator is spent on the public `#h` tag so no published value commits to the secret characters. Front-running is handled by the confirmation code rather than by PIN entropy |
+| PIN length | 12 characters normally, 16 with anonymous signaling. Both have a 3-character public locator and one checksum character, leaving 8 or 12 secret characters (~46.3 or ~69.4 bits). | Sized for online-only guessing: the SPAKE2 handshake leaves no offline target, the sender meters claim verifications (`CLAIM_VERIFY_LIMIT`), and the locator is spent on the public `#h` tag so no published value commits to the secret characters. Front-running is handled by the confirmation code rather than by PIN entropy |
 | Confirmation code | 8 Crockford Base32 chars (40 bits) | Short enough to dictate over a phone call, long enough that a blind guess inside the entry window is hopeless |
 
 ## Timeout Configuration
