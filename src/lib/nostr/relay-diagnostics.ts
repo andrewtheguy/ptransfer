@@ -108,10 +108,6 @@ export interface RelayProbeResult {
  * So both suites run over one socket, under one throwaway key, in the shapes
  * production uses. What a relay can carry is then a fact about that relay
  * rather than a guess from whichever transfer happened to touch it last.
- *
- * Clearnet only, deliberately. The anonymous pool's relays are onion services
- * that must be reached through Tor, and probing them from here would open the
- * sockets that mode exists to avoid.
  */
 export async function probeSignalingRelay(
   url: string,
@@ -903,8 +899,6 @@ function describeRejectedInput(candidate: string): string {
     return t({ en: 'not a URL', es: 'no es una URL' });
   }
   if (host.endsWith('.onion')) {
-    // Probing it from here would open the clearnet socket the anonymous mode
-    // exists to avoid, so refusing it is the feature, not a gap.
     return t({
       en: 'onion relay — reachable only through Tor, so not checked here',
       es: 'relay onion: solo accesible a través de Tor, así que aquí no se comprueba',

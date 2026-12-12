@@ -77,8 +77,8 @@
   same network; run it after changing `cli/commands/send.ts`, `receive.ts`, or
   `cli/transfer/`.
 - `bun run test:live:code:cli` runs Code Exchange between two CLI processes —
-  direct, a folder, and the Nostr relay fallback (`SCENARIOS=anonymous` adds the
-  Tor one) — and `bun run test:live:code:cli-web` runs it between the CLI and a
+  direct, a folder, and the Nostr relay fallback.
+  `bun run test:live:code:cli-web` runs it between the CLI and a
   headless Chromium tab, both ways (`UI_LANG=es` runs both ends in Spanish);
   run them after changing `cli/code/`, `src/lib/code-exchange/`,
   `src/lib/webrtc.ts`, or the relay fallback.
@@ -144,7 +144,7 @@ Use async await instead of promises unless promises is meant for a specific reas
 
 - No change logs on documentations since git already tracks all changes.
 - The protocol documents in `docs/` (`INTEROP_PROTOCOL.md`,
-  `CODE_EXCHANGE_PROTOCOL.md`, `TOR_TRANSPORT.md`, `ANONYMOUS_SIGNALING.md`,
+  `CODE_EXCHANGE_PROTOCOL.md`, `TOR_TRANSPORT.md`,
   `NOSTR_FILE_RELAY.md`) specify what goes on the wire. The browser tab and the
   CLI run it from the same code, so there is no other implementation to
   coordinate with; keep a wire change and its document in the same change.

@@ -31,11 +31,7 @@ obfuscation seed or keystream reads as "that code is not from the last hour or
 two". A payload carrying the wrong field set is malformed, and both sides say
 so. A divergence in the key schedule or either transcript digest (§3) lands the
 two sides on different keys, the confirmation tag mismatches, and the sender
-refuses the response. A divergence in the anonymous fallback's session
-derivation, control events, or messages (§5) means the two never meet on the
-control channel, or the onion handshake never authenticates. And each side
-enforces the 100 MiB fallback cap and its 1 MiB wire margin on what it
-accepts, so raising either alone only produces failures.
+refuses the response.
 
 How a code is carried to the other device — a grid of QR codes and a camera in
 the browser, copy/paste text anywhere — is not part of this document; see
@@ -113,7 +109,6 @@ JSON, with these fields:
 | `mimeType` | string | offer only |
 | `salt` | array of 16 byte values | offer only |
 | `relays` | array of `wss://` URLs | offer only, optional |
-| `anon` | `true` | offer only, optional |
 
 Rules both sides enforce:
 
@@ -123,16 +118,13 @@ Rules both sides enforce:
   malformed. An answer without a well-formed `confirm` is malformed — there
   would be nothing for the sender to check it against, which is the mode's
   confirmation step.
-- `anon` is offer-only and only ever `true`. `false` would describe the
-  fallback an offer is *not*, which nothing writes.
-- `relays` and `anon` are mutually exclusive: they select the two alternative
-  fallbacks, and an offer carrying both would ask the receiver to choose.
+- A payload containing `anon` MUST be rejected. A receiver must never silently route a request for private signaling over public relays.
 - An offer must describe what it is offering — `salt`, `fileName`, `fileSize`,
   `mimeType` — and a receiver refuses one that does not. Where it does
   so is not fixed here — the container may be checked up front or as the
   fields are acted on — and no sender produces such an offer.
 - The offer names no wire encoding. The direct route never compresses, and
-  each fallback names its own (see
+  the Nostr fallback names its own (see
   [INTEROP_PROTOCOL.md §6](./INTEROP_PROTOCOL.md#6-wire-encoding)).
 - `fileSize` is a progress hint, never a bound. The authoritative wire count is
   the transfer's `end`.
@@ -154,7 +146,6 @@ below, with the **offer's `salt`** as the HKDF-SHA256 salt.
 | Content key | `ptransfer-mutual` | AES-256-GCM key for the direct data channel |
 | Answer confirmation tag | see §3.2 | 16 bytes |
 | Relay session | `ptransfer-nostr-file:v1:session` | 48 bytes → §5.1 |
-| Onion password | `ptransfer-code-exchange:v1:onion-password` | 32 bytes → §5.3 |
 
 ECDH by itself authenticates nobody. What authenticates this exchange is the
 path the codes took: a code handed over by a person, and a response the sender
@@ -174,7 +165,7 @@ answerHash = hex( SHA-256( utf8( JSON.stringify([
 The **offer** digest hashes the container bytes rather than a re-serialization
 of the parsed fields. Every path delivers those bytes unmodified, so the digest
 commits to the whole offer — including any field a future reader would not know
-to canonicalize, `anon` and `relays` among them.
+to canonicalize, including the offer's relay list.
 
 The **answer** digest cannot do the same, because the tag it is bound to lives
 inside the container it would have to cover. It hashes a canonical JSON array
@@ -226,28 +217,9 @@ ICE is STUN-only; no TURN is configured. Candidates are
 gathered before a code is made rather than trickled, because a code is carried
 whole — by hand, or as one sealed message.
 
-## 5. The anonymous fallback
+## 5. Nostr relay fallback
 
-An offer carrying `anon: true` asks for this, and it is the sender's switch
-alone: the receiving side has nothing to turn on and nothing to agree in
-advance. It runs only when the direct WebRTC route could not be established.
-
-Two things move, and nothing else does. The **control channel** goes to the
-onion-service Nostr relay pool of
-[ANONYMOUS_SIGNALING.md](./ANONYMOUS_SIGNALING.md) — the same pool, the same
-`ws://<v3 address>.onion` socket rule — and the **file** goes over a temporary
-v3 onion service the sender publishes, carried by the handshake and framing of
-[TOR_TRANSPORT.md](./TOR_TRANSPORT.md). An anonymous offer never names clearnet
-relays, because that pool is a constant on both sides.
-
-The other fallback — the clearnet Nostr file relay an ordinary offer's `relays`
-list names — is specified in
-[NOSTR_FILE_RELAY.md](./NOSTR_FILE_RELAY.md) rather than here: what this
-contract fixes about it is the `relays` field of §2 and its exclusivity with
-`anon`, and everything downstream of that — the derived session of §5.1, the
-control channel of §5.2, the manifest, the chunk events — belongs to that
-document. An offer without a `relays` list has no clearnet fallback, and a
-failed direct route ends such a transfer.
+If no direct route opens, an offer with `relays` permits the encrypted file to travel through public Nostr relays. An offer without `relays` requires a direct connection. [NOSTR_FILE_RELAY.md](./NOSTR_FILE_RELAY.md) specifies control messages, manifests, and storage events.
 
 ### 5.1 The derived session
 
@@ -262,85 +234,6 @@ controlKey = HKDF-SHA256(fileKey, salt = utf8(transferId),
 
 Nothing about the session travels in a code. Relays see an opaque tag namespace
 and ciphertext.
-
-### 5.2 The control channel
-
-Addressable **kind 30078** events on the onion relay pool:
-
-| Tag | Value |
-| --- | --- |
-| `d` | `<transferId>:ctl:<role>:<n>` — `role` is `sender` or `receiver`, `n` counts that side's messages from 1 |
-| `x` | `<transferId>:ctl` — what both sides subscribe to |
-| `expiration` | `floor((offer.createdAt + TRANSFER_EXPIRATION_MS) / 1000)`, NIP-40 |
-
-Content is base64 of
-
-```text
-nonce(12) ‖ ciphertext ‖ tag(16)
-```
-
-AES-256-GCM under `controlKey` over `deflate-raw(JSON)`, with
-
-```text
-aad = utf8("ptransfer-nostr-file:v1:ctl:" + transferId + ":" + role)
-```
-
-The AAD binds every message to the transfer **and** to the sending role, so a
-receiver's message can never be replayed as a sender's. Each side subscribes
-with `#x` and a `since` of `floor(offer.createdAt / 1000)`, and reads the
-peer's messages by their `d` prefix; the events are retained, so a side that
-was still bootstrapping when the peer published finds the message in the
-backlog.
-
-Two messages cross it:
-
-```json
-{ "t": "hello", "n": 1 }                                 // receiver → sender
-{ "t": "onion", "n": 1, "onion": "<host>.onion:<port>" } // sender → receiver
-```
-
-`hello` is the receiver saying the direct route is dead. A sender still
-watching may use it to cut its direct attempt short; ignoring it is also
-correct, and costs only the rest of that window.
-
-### 5.3 The onion service
-
-The Tor transfer mode hands a person two values. Neither is handed over here:
-
-- The **password** is `base64(HKDF-SHA256(secret, salt = offer salt, info =
-  "ptransfer-code-exchange:v1:onion-password", 32 bytes))`, derived on both
-  devices and never transmitted. It is derived key material rather than a
-  human-length string, so the online-guessing bounds such a password needs do
-  not apply to it. It drops into the SPAKE2 handshake of
-  [TOR_TRANSPORT.md](./TOR_TRANSPORT.md) unchanged, as an opaque string.
-- The **address** cannot be derived — the Tor client mints an ephemeral service
-  identity — so it is announced over the control channel of §5.2, sealed under
-  a key from the same secret. The announced string is the exact
-  `<host>.onion:<port>` both sides bind the handshake transcript to, at the
-  transport's default port.
-
-**The ordering is the security property.** The sender cannot reach the shared
-secret before it holds the receiver's public key, which exists only inside a
-response the sender took in itself — or, carried by PIN Exchange, one sealed
-under the session its operator vouched for. Until then there is nothing
-published, no address to announce, and no password that would open the
-handshake. A captured offer still yields a response an attacker can build on
-their own key, and the sender still publishes only to the response it accepted
-and verified.
-
-### 5.4 Bounds
-
-- The fallback is capped at **100 MiB** of input (`SLOW_TRANSPORT_MAX_BYTES`,
-  the same ceiling the Tor transfer mode has), with the same **1 MiB** wire
-  margin over it for deflate and ZIP overhead. A sender refuses a larger
-  selection while it is still a selection, before a code is shown; a receiver
-  refuses a larger one at the handshake.
-- The receiver checks the handshake's metadata against what the offer said —
-  name, size, MIME type, content encoding, content type — and refuses a
-  mismatch. Whoever completed the handshake is the sender, which is exactly why
-  it is worth checking: the receiver agreed to the file the code described and
-  has no other way to notice being handed a different one.
-- Everything must finish inside the session TTL of §2.
 
 ## 6. Carrying the codes
 
@@ -361,10 +254,8 @@ How a code reaches the other device is not part of this contract. What is:
   signals key, as specified in
   [INTEROP_PROTOCOL.md §4.8](./INTEROP_PROTOCOL.md#48-carried-codes). There the
   seal takes the place of the person's hand, and the confirmation code the
-  place of the sender's own scan or paste. That carriage adds two checks this
-  contract does not make — the offer must describe the file the PIN handshake
-  confirmed, and its fallback must match the PIN's kind — and changes nothing
-  here.
+  place of the sender's own scan or paste. The receiver also checks that the
+  offer describes the file the PIN handshake confirmed.
 
 Because the offer digest of §3.1 covers the container bytes and every carriage
 delivers them unmodified — copy/paste is base64 of exactly them, the chunked QR
@@ -386,8 +277,7 @@ travelled.
 | `SALT_LENGTH` | 16 bytes |
 | `ANSWER_CONFIRMATION_BYTES` | 16 |
 | Control event kind | 30078 |
-| Onion password | 32 bytes, base64 |
-| Fallback cap | 100 MiB input, +1 MiB wire margin |
+| Fallback cap | 100 MiB payload, including ZIP overhead |
 
 Timeouts are local policy rather than part of the wire format. For reference,
 the code gives a direct attempt 20 s when a fallback is available and

@@ -9,7 +9,6 @@ import {
   receiveOverFallback,
   unrelayableError,
 } from '@/lib/code-exchange/receive';
-import { createTorProgress } from '@/lib/code-exchange/tor-progress';
 import { generateMutualAnswerBinary } from '@/lib/code-signaling';
 import {
   derivePakeSecret,
@@ -21,7 +20,6 @@ import { P2PConnectionError } from '@/lib/errors';
 import { formatFileSize } from '@/lib/file-utils';
 import { type Localized, t } from '@/lib/i18n';
 import { awaitCarriedOffer, type NostrClient } from '@/lib/nostr';
-import { AnonymousSignalingTransport } from '@/lib/nostr/anonymous-transport';
 import type { createTransferPool } from '@/lib/nostr-file/transfer-pool';
 import {
   acceptPinOffer,
@@ -36,7 +34,6 @@ import { classifyReceiveText } from '@/lib/receive-input';
 import type { WebRTCConnection } from '@/lib/webrtc';
 import { createCliHost, savedFrom } from '../code/host';
 import { onInterrupt } from '../interrupt';
-import { bootstrapTor, type TorOptions } from '../tor/bootstrap';
 import { savePath } from '../transfer/files';
 import type { Presenter } from '../ui/presenter';
 
@@ -51,16 +48,13 @@ import type { Presenter } from '../ui/presenter';
  * confirmation code, on standard output, for the person to read to the
  * sender: the sender sends nothing until it hears it, and hearing it is how
  * both of them learn that the peer they are talking to is the peer they meant.
- * Which relay pool this uses, and so whether it starts Tor, is read off the
- * PIN's length; the file lands in the folder given, under the name the sender
- * gave it, and nothing is ever overwritten.
  */
 
 type TransferPool = ReturnType<typeof createTransferPool>;
 
 const NOT_A_PIN: Localized = {
-  en: 'That is not a PIN. A PIN is 12 characters, or 16 for an anonymous transfer, and the last one checks the rest — check it was read out whole.',
-  es: 'Eso no es un PIN. Un PIN tiene 12 caracteres, o 16 en una transferencia anónima, y el último verifica el resto; comprueba que se leyó entero.',
+  en: 'Enter the complete 12-character PIN and check for typos.',
+  es: 'Introduce el PIN completo de 12 caracteres y comprueba que esté bien escrito.',
 };
 
 export interface PinReceiveOptions {
@@ -72,10 +66,7 @@ export interface PinReceiveOptions {
    * names — what a receiver behind a hostile NAT gets anyway.
    */
   simulateNoDirect: boolean;
-  /** How to reach Tor, should the PIN be an anonymous one. */
-  torOptions: TorOptions;
   cacheDir: string;
-  verbose: boolean;
   /** Where the PIN is asked for and the confirmation code is shown. */
   presenter: Presenter;
 }
@@ -96,9 +87,6 @@ export async function receiveByPin(
       return found;
     },
   );
-  // The PIN's length is the only thing that says which pool the sender is
-  // waiting on, and so whether this needs Tor at all.
-  const anonymous = pin.pinKind === 'anonymous';
   const pakeSecret = await derivePakeSecret(pin.pin);
   const locator = getPinLocator(pin.pin);
 
@@ -106,7 +94,6 @@ export async function receiveByPin(
   let interrupted: number | null = null;
   const isCancelled = () => interrupted !== null;
   let client: NostrClient | null = null;
-  let transport: AnonymousSignalingTransport | null = null;
   let closeCarriage: (() => void) | null = null;
   let discardSinks: (() => Promise<void>) | null = null;
   const rtcHolder: Holder<WebRTCConnection> = { current: null };
@@ -122,8 +109,6 @@ export async function receiveByPin(
     closeCarriage = null;
     client?.close();
     client = null;
-    transport?.close();
-    transport = null;
     await discardSinks?.();
   };
   const uninstall = onInterrupt((status) => {
@@ -144,41 +129,9 @@ export async function receiveByPin(
   };
 
   try {
-    // One Tor client for the whole anonymous transfer: its relay sockets carry
-    // the handshake, and the Tor fallback reaches the sender's onion service
-    // through it if no direct route opens.
-    const torProgress = createTorProgress();
-    let bootstrapOnScreen = true;
-    if (anonymous) {
-      say(
-        t({
-          en: 'That is an anonymous PIN: the handshake goes through Tor, which takes a few minutes to start.',
-          es: 'Es un PIN anónimo: la negociación pasa por Tor, que tarda unos minutos en iniciarse.',
-        }),
-      );
-      transport = new AnonymousSignalingTransport({
-        bootstrap: () =>
-          bootstrapTor({
-            ...options.torOptions,
-            verbose: options.verbose,
-            say: (line) => {
-              torProgress.push(line);
-              if (bootstrapOnScreen) {
-                show(options.verbose ? `[tor] ${line}` : line);
-              }
-            },
-          }),
-      });
-    }
-
     client = await openPinSignaling({
-      anonymous,
-      transport,
       isCancelled,
       report: show,
-      onTorUp: () => {
-        bootstrapOnScreen = false;
-      },
     });
     if (!client) return interrupted ?? 1;
     const nostr = client;
@@ -265,7 +218,7 @@ export async function receiveByPin(
         es: 'El emisor confirmó; conectando...',
       }),
     );
-    const offer = await acceptPinOffer(offerCode, { metadata, anonymous });
+    const offer = await acceptPinOffer(offerCode, { metadata });
     const relayFallback = eligibleFallbackRelays(offer);
     if (options.simulateNoDirect && !relayFallback) {
       throw new Error(
@@ -365,9 +318,6 @@ export async function receiveByPin(
         await receiveOverFallback({
           offer,
           keys,
-          host,
-          transport,
-          torProgress,
           hold: null,
           poolHolder,
           switchedBack: () => false,

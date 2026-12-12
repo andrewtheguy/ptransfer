@@ -14,7 +14,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/i18n/locale-context';
 import type { Localized } from '@/lib/i18n';
 import {
-  ANONYMOUS_SIGNALING_RELAYS,
   DEFAULT_RELAYS,
   type DiscoveryProbeResult,
   NIP66_RELAYS,
@@ -41,7 +40,7 @@ type RelaySource = 'pool' | 'custom';
  * start a transfer to find out, for the shipped pool or for any relay typed
  * in — which is how a candidate gets vetted before it becomes a default.
  *
- * The discovery relays are a third pool with a third job — they are only ever
+ * The discovery relays serve a separate purpose — they are only ever
  * read, for the list of relays a transfer goes on to probe — so they get their
  * own card and their own check rather than a verdict on kinds they never see.
  */
@@ -114,8 +113,8 @@ export function DebugPage() {
           <CardDescription>
             {source === 'pool'
               ? t({
-                  en: `${DEFAULT_RELAYS.length} relays in the clearnet pool`,
-                  es: `${DEFAULT_RELAYS.length} relays en el grupo de la red abierta`,
+                  en: `${DEFAULT_RELAYS.length} public signaling relays`,
+                  es: `${DEFAULT_RELAYS.length} relays públicos de señalización`,
                 })
               : t({
                   en: 'Relays you enter, checked exactly the same way',
@@ -228,32 +227,6 @@ export function DebugPage() {
       </Card>
 
       <DiscoveryRelaysCard />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            {t({
-              en: 'Anonymous signaling relays',
-              es: 'Relays de señalización anónimos',
-            })}
-          </CardTitle>
-          <CardDescription>
-            {t({
-              en: `${ANONYMOUS_SIGNALING_RELAYS.length} onion services · not checked here`,
-              es: `${ANONYMOUS_SIGNALING_RELAYS.length} servicios onion · no se comprueban aquí`,
-            })}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-1 text-sm text-muted-foreground">
-            {ANONYMOUS_SIGNALING_RELAYS.map((url) => (
-              <li key={url} className="break-all">
-                • {url.replace('ws://', '')}
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
     </SectionContainer>
   );
 }

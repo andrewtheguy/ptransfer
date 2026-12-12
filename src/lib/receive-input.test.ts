@@ -41,7 +41,6 @@ describe('classifyReceiveText', () => {
     expect(classifyReceiveText(pin)).toEqual({
       kind: 'pin',
       pin,
-      pinKind: 'standard',
     });
   });
 
@@ -50,7 +49,6 @@ describe('classifyReceiveText', () => {
     expect(classifyReceiveText(buildPinUrl(ORIGIN, pin))).toEqual({
       kind: 'pin',
       pin,
-      pinKind: 'standard',
     });
   });
 
@@ -59,30 +57,15 @@ describe('classifyReceiveText', () => {
     expect(classifyReceiveText(`  ${pin}\n`)).toEqual({
       kind: 'pin',
       pin,
-      pinKind: 'standard',
     });
   });
 
-  // The whole point of the longer form: nobody tells the receiver which mode
-  // the sender chose, so the classification has to carry it.
-  test('reports an anonymous-signaling PIN as its own kind', () => {
-    const pin = generatePin('anonymous');
-    expect(classifyReceiveText(pin)).toEqual({
-      kind: 'pin',
-      pin,
-      pinKind: 'anonymous',
-    });
+  test('rejects 16-character PINs in text and links', () => {
+    // Index zero gives a matching checksum at any length.
+    const pin = 'A'.repeat(16);
+    expect(classifyReceiveText(pin)).toBeNull();
+    expect(classifyReceiveText(buildPinUrl(ORIGIN, pin))).toBeNull();
   });
-
-  test('recognizes an anonymous PIN carried in a PIN link', () => {
-    const pin = generatePin('anonymous');
-    expect(classifyReceiveText(buildPinUrl(ORIGIN, pin))).toEqual({
-      kind: 'pin',
-      pin,
-      pinKind: 'anonymous',
-    });
-  });
-
   test('recognizes a bare onion address', () => {
     expect(classifyReceiveText(ONION)).toEqual({
       kind: 'onion',
@@ -95,7 +78,6 @@ describe('classifyReceiveText', () => {
     expect(classifyReceiveText(buildPinUrl(ORIGIN, pin, 'es'))).toEqual({
       kind: 'pin',
       pin,
-      pinKind: 'standard',
     });
     expect(classifyReceiveText(buildOnionUrl(ORIGIN, ONION, 'es'))).toEqual({
       kind: 'onion',

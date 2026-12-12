@@ -13,7 +13,6 @@ import {
   receiveOverFallback,
   unrelayableError,
 } from '@/lib/code-exchange/receive';
-import { createTorProgress } from '@/lib/code-exchange/tor-progress';
 import {
   generateMutualAnswerBinary,
   generateMutualClipboardData,
@@ -21,11 +20,9 @@ import {
 import { P2PConnectionError } from '@/lib/errors';
 import { formatFileSize } from '@/lib/file-utils';
 import { t } from '@/lib/i18n';
-import { AnonymousSignalingTransport } from '@/lib/nostr/anonymous-transport';
 import type { createTransferPool } from '@/lib/nostr-file/transfer-pool';
 import type { WebRTCConnection } from '@/lib/webrtc';
 import { onInterrupt } from '../interrupt';
-import { bootstrapTor, type TorOptions } from '../tor/bootstrap';
 import { savePath } from '../transfer/files';
 import type { Presenter } from '../ui/presenter';
 import { createCliHost, savedFrom } from './host';
@@ -38,8 +35,7 @@ import { createCliHost, savedFrom } from './host';
  * The sender's code comes in on standard input; the response goes to
  * standard output as one line of text for the sender to paste, and the file
  * lands in the folder given under the sender's name, never overwriting
- * anything. What the code asks for decides the fallback, as in the tab: this
- * side has nothing to choose but, for an anonymous one, how to reach Tor.
+ * anything. The offer names the fallback relays.
  */
 
 /**
@@ -61,10 +57,7 @@ export interface CodeReceiveOptions {
    * names — what a receiver behind a hostile NAT gets anyway.
    */
   simulateNoDirect: boolean;
-  /** How to reach Tor, should the code ask for the anonymous fallback. */
-  torOptions: TorOptions;
   cacheDir: string;
-  verbose: boolean;
   /** Where the sender's code is asked for and the response is shown. */
   presenter: Presenter;
 }
@@ -107,15 +100,12 @@ export async function receiveByCode(
   const rtcHolder: Holder<WebRTCConnection> = { current: null };
   const sinkHolder: Holder<AppendSink> = { current: null };
   const poolHolder: Holder<TransferPool> = { current: null };
-  let transport: AnonymousSignalingTransport | null = null;
   const teardown = async () => {
     // Closing the connection is what tells a sender mid-transfer.
     rtcHolder.current?.close();
     rtcHolder.current = null;
     poolHolder.current?.destroy();
     poolHolder.current = null;
-    transport?.close();
-    transport = null;
     await host.abandon();
   };
   const uninstall = onInterrupt((status) => {
@@ -142,31 +132,6 @@ export async function receiveByCode(
         es: `El emisor ofrece ${fileName} (${formatFileSize(fileSize)})`,
       }),
     );
-
-    // Started the moment the code is taken in rather than once the direct
-    // route is known to be dead: a bootstrap is the slow part, and by then
-    // the sender is already waiting. Its progress is held until the fallback
-    // needs it.
-    const torProgress = createTorProgress();
-    if (offer.fallback === 'anonymous') {
-      say(
-        t({
-          en: 'The sender chose the anonymous fallback: starting Tor behind the exchange',
-          es: 'El emisor eligió el respaldo anónimo: iniciando Tor en segundo plano durante el intercambio',
-        }),
-      );
-      transport = new AnonymousSignalingTransport({
-        bootstrap: () =>
-          bootstrapTor({
-            ...options.torOptions,
-            verbose: options.verbose,
-            say: (line) => {
-              torProgress.push(line);
-              if (options.verbose) show(`[tor] ${line}`);
-            },
-          }),
-      });
-    }
 
     const keys = await deriveAnswerKeys(offer);
     if (isCancelled()) return interrupted ?? 1;
@@ -212,7 +177,7 @@ export async function receiveByCode(
     // Held until the sender turns up on the fallback's control channel:
     // nothing has begun before then, and the response is still the only way
     // the transfer starts.
-    const hold = (torStatus: string) => {
+    const hold = () => {
       show(
         options.simulateNoDirect
           ? t({
@@ -220,19 +185,15 @@ export async function receiveByCode(
               es: 'Simulando que no hay conexión directa: esperando a que el emisor introduzca la respuesta',
             })
           : t({
-              en: `${fallbackMessage(offer)}. Waiting for the sender to take in the response`,
-              es: `${fallbackMessage(offer)}. Esperando a que el emisor introduzca la respuesta`,
+              en: `${fallbackMessage()}. Waiting for the sender to take in the response`,
+              es: `${fallbackMessage()}. Esperando a que el emisor introduzca la respuesta`,
             }),
       );
-      if (torStatus && options.verbose) show(`[tor] ${torStatus}`);
     };
     const viaFallback = () =>
       receiveOverFallback({
         offer,
         keys,
-        host,
-        transport,
-        torProgress,
         hold,
         poolHolder,
         switchedBack: () => false,

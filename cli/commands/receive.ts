@@ -43,8 +43,7 @@ the name the sender gave it; several files or a folder arrive as one ZIP.
 
 --pin reads the PIN the sender read out — or a PIN link — from standard input,
 and prints a confirmation code to read back to them. The sender sends nothing
-until they have typed that code. A 16-character PIN is an anonymous one and
-goes through Tor, which the Tor options below say how to reach.
+until they have typed that code.
 
 --code reads the code the sender gave — from the web app or ptransfer send
 --code — from standard input, and prints a response for the sender to paste
@@ -66,9 +65,6 @@ options:
                            network routes, so the file goes through the
                            fallback the sender's offer names
 ${TOR_OPTIONS_USAGE.en}
-                           (with --code, used when the code asks for the
-                           anonymous fallback; with --pin, when the PIN is an
-                           anonymous one)
   -v, --verbose            show diagnostics and the Tor client's own log lines
   -h, --help
 `,
@@ -82,8 +78,7 @@ solo ZIP.
 
 --pin lee de la entrada estándar el PIN que te leyó el emisor —o un enlace de
 PIN— y muestra un código de confirmación para que se lo leas. El emisor no
-envía nada hasta que haya escrito ese código. Un PIN de 16 caracteres es
-anónimo y pasa por Tor; las opciones de Tor de abajo dicen cómo llegar a él.
+envía nada hasta que haya escrito ese código.
 
 --code lee de la entrada estándar el código que te dio el emisor —desde la
 aplicación web o con ptransfer send --code— y muestra una respuesta para que el
@@ -106,9 +101,6 @@ opciones:
                            de red, de modo que el archivo pase por el respaldo
                            que indica la oferta del emisor
 ${TOR_OPTIONS_USAGE.es}
-                           (con --code, se usan cuando el código pide el
-                           respaldo anónimo; con --pin, cuando el PIN es
-                           anónimo)
   -v, --verbose            muestra diagnósticos y las líneas de registro del
                            propio cliente de Tor
   -h, --help
@@ -180,9 +172,7 @@ export async function receive(argv: string[]): Promise<number> {
     return await receiveByPin({
       folder,
       simulateNoDirect: values['simulate-no-direct'],
-      torOptions,
       cacheDir: torOptions.cacheDir ?? defaultCacheDir(),
-      verbose: values.verbose,
       presenter,
     });
   }
@@ -190,9 +180,7 @@ export async function receive(argv: string[]): Promise<number> {
     return await receiveByCode({
       folder,
       simulateNoDirect: values['simulate-no-direct'],
-      torOptions,
       cacheDir: torOptions.cacheDir ?? defaultCacheDir(),
-      verbose: values.verbose,
       presenter,
     });
   }

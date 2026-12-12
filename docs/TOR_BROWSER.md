@@ -174,3 +174,22 @@ up here with no reinstall; `webtor:local` only has to be run again if a build
 adds a file the previous one did not have. `webtor:released` takes an optional
 released version (`bun run webtor:released <version>`) and otherwise uses the
 one in webtor-rs's `Cargo.toml`, so switching back after a release lands on it.
+
+## Could signaling run over Tor?
+
+Yes. The webtor-rs client provides `connectWebSocket` for a relay running as an
+onion service. A signaling adapter could carry Nostr messages
+over that connection. Both peers would need to agree on the onion relays before
+rendezvous and keep every retry on Tor. A connection to a public relay
+outside Tor would expose the connecting device's address to that relay.
+
+That design would add a Tor bootstrap and depend on reachable onion relays
+on both sides. It would still leave STUN and direct WebRTC outside Tor.
+pTransfer does not implement anonymous signaling. Code Exchange uses
+hand-carried codes, and PIN Exchange uses public Nostr relays. Both can
+fall back to public Nostr storage relays.
+
+To keep the file transfer inside Tor, choose **Tor Onion Service** or use
+`ptransfer send --tor <path>`. Share the onion address and one-time password
+with the receiver. This mode uses the [Tor handshake](./TOR_TRANSPORT.md)
+and needs no Nostr relay or direct WebRTC connection between peers.

@@ -6,18 +6,8 @@ import {
 } from 'nostr-tools';
 import { AbstractSimplePool } from 'nostr-tools/abstract-pool';
 import { t } from '@/lib/i18n';
-import {
-  ANONYMOUS_RELAY_CONNECTION_TIMEOUT_MS,
-  type AnonymousSignalingTransport,
-} from './anonymous-transport';
-import { normalizeOnionRelayUrl, normalizeRelayUrl } from './relays';
+import { normalizeRelayUrl } from './relays';
 
-/**
- * How long a clearnet relay socket may take to open. One that has not
- * connected in ten seconds is not going to; an onion socket gets its own
- * budget (see ANONYMOUS_RELAY_CONNECTION_TIMEOUT_MS) rather than being
- * declared dead on this clock.
- */
 const DIRECT_RELAY_CONNECTION_TIMEOUT_MS = 10_000;
 
 /**
@@ -28,37 +18,15 @@ const DIRECT_RELAY_CONNECTION_TIMEOUT_MS = 10_000;
  * pool-wide value can be applied is here.
  */
 class SignalingPool extends AbstractSimplePool {
-  private readonly connectionTimeoutMs: number;
-
-  constructor(
-    websocketImplementation: typeof WebSocket | undefined,
-    connectionTimeoutMs: number,
-  ) {
-    super({ verifyEvent, websocketImplementation });
-    this.connectionTimeoutMs = connectionTimeoutMs;
-  }
-
   override ensureRelay(url: string, params?: { connectionTimeout?: number }) {
     return super.ensureRelay(url, {
       ...params,
       connectionTimeout: Math.max(
         params?.connectionTimeout ?? 0,
-        this.connectionTimeoutMs,
+        DIRECT_RELAY_CONNECTION_TIMEOUT_MS,
       ),
     });
   }
-}
-
-export interface NostrClientOptions {
-  /**
-   * Present when this client's relays are onion services reached through the
-   * browser Tor client. Absent for ordinary clearnet signaling.
-   *
-   * The transport stays the caller's: the same Tor client also carries a
-   * PIN Exchange transfer's Tor fallback when the direct route fails, and two
-   * clients would mean two bootstraps. Closing this client leaves it running.
-   */
-  anonymousTransport?: AnonymousSignalingTransport;
 }
 
 export class NostrClient {
@@ -66,33 +34,13 @@ export class NostrClient {
   private relays: string[];
   private subscriptions: Map<string, { close: () => void }>;
   private connectionReady: Promise<void>;
-  private readonly anonymousTransport: AnonymousSignalingTransport | null;
-  /**
-   * The two modes accept disjoint relay URLs: ordinary signaling only clearnet
-   * `wss://`, anonymous signaling only `ws://` onion services. A URL from the
-   * wrong pool is dropped here rather than handed to a socket that would
-   * refuse it — which is also what makes it impossible for a relay list
-   * arriving at runtime to pull an anonymous session onto a clearnet socket.
-   */
-  private readonly normalizeRelay: (raw: string) => string | null;
 
-  constructor(relays: string[], options: NostrClientOptions = {}) {
-    const anonymous = options.anonymousTransport;
-    this.anonymousTransport = anonymous ?? null;
-    this.normalizeRelay = anonymous
-      ? normalizeOnionRelayUrl
-      : normalizeRelayUrl;
-    this.pool = new SignalingPool(
-      this.anonymousTransport?.websocketImplementation,
-      anonymous
-        ? ANONYMOUS_RELAY_CONNECTION_TIMEOUT_MS
-        : DIRECT_RELAY_CONNECTION_TIMEOUT_MS,
-    );
-    // Normalize and dedupe relay URLs
+  constructor(relays: string[]) {
+    this.pool = new SignalingPool({ verifyEvent });
     this.relays = [
       ...new Set(
         relays
-          .map(this.normalizeRelay)
+          .map(normalizeRelayUrl)
           .filter((url): url is string => url !== null),
       ),
     ];
@@ -100,11 +48,6 @@ export class NostrClient {
 
     // Pre-connect to all relays and wait for at least one to be ready
     this.connectionReady = this.ensureConnected();
-    // Nothing awaits connectionReady until the first publish or query, so a
-    // failure before then — an anonymous transport that never finishes
-    // bootstrapping, most of all — surfaces as an unhandled rejection and
-    // buries the real error in console noise. Marking it handled costs real
-    // awaiters nothing: they await this same promise and still see the error.
     void this.connectionReady.catch(() => {});
   }
 
@@ -116,42 +59,15 @@ export class NostrClient {
     await this.connectionReady;
   }
 
-  /**
-   * Wait until Tor is bootstrapped, without waiting for a relay socket.
-   *
-   * Only anonymous signaling has anything to wait for here, and it is worth
-   * separating because the two halves fail for unrelated reasons and take
-   * wildly different amounts of time: the bootstrap is the multi-minute step,
-   * and once it is done, a relay that will not answer is the relay's problem.
-   * No-op otherwise.
-   */
-  async waitForAnonymousTransport(): Promise<void> {
-    await this.anonymousTransport?.waitUntilReady();
-  }
-
-  /**
-   * Ensure at least one relay is connected.
-   *
-   * Connecting for real, rather than giving sockets a fixed head start:
-   * anonymous signaling needs minutes for its first rendezvous, so a fixed
-   * wait would hand every publish to a pool with nothing open, and the
-   * failure would surface as a publish error naming no cause.
-   */
   private async ensureConnected(relays = this.relays): Promise<void> {
-    await this.anonymousTransport?.waitUntilReady();
     try {
       await Promise.any(relays.map((relay) => this.pool.ensureRelay(relay)));
     } catch {
       throw new Error(
-        this.anonymousTransport
-          ? t({
-              en: 'Tor is running, but no Nostr onion relay could be reached through it',
-              es: 'Tor está en marcha, pero no se pudo llegar a ningún relay onion de Nostr a través de él',
-            })
-          : t({
-              en: 'Could not connect to any Nostr relay',
-              es: 'No se pudo conectar con ningún relay de Nostr',
-            }),
+        t({
+          en: 'Could not connect to any Nostr relay',
+          es: 'No se pudo conectar con ningún relay de Nostr',
+        }),
       );
     }
   }
@@ -280,7 +196,7 @@ export class NostrClient {
     const normalized = [
       ...new Set(
         newRelays
-          .map(this.normalizeRelay)
+          .map(normalizeRelayUrl)
           .filter((url): url is string => url !== null),
       ),
     ];
@@ -299,9 +215,6 @@ export class NostrClient {
 /**
  * Create and return a NostrClient instance
  */
-export function createNostrClient(
-  relays: string[],
-  options: NostrClientOptions = {},
-): NostrClient {
-  return new NostrClient(relays, options);
+export function createNostrClient(relays: string[]): NostrClient {
+  return new NostrClient(relays);
 }

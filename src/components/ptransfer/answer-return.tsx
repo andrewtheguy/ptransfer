@@ -24,17 +24,6 @@ export interface AnswerReturnProps {
    * without it — so the page stays put and only its wording changes.
    */
   directRouteDead?: boolean;
-  /**
-   * What the fallback is, named the way a sentence needs it. The sender's
-   * code decides it, so the receiver is told rather than asked.
-   */
-  fallbackName?: string;
-  /**
-   * What the Tor client is doing, when the sender's code asked for the
-   * anonymous fallback. It bootstraps behind the direct attempt, so it is the
-   * one thing happening on this page that the page would otherwise not show.
-   */
-  torStatus?: string;
 }
 
 /**
@@ -47,13 +36,9 @@ export function AnswerReturn({
   simulateNoDirect = false,
   onSimulateNoDirectChange,
   directRouteDead = false,
-  fallbackName: fallbackNameProp,
-  torStatus,
 }: AnswerReturnProps) {
   const t = useT();
-  const fallbackName =
-    fallbackNameProp ??
-    t({ en: 'the Nostr relays', es: 'los relays de Nostr' });
+  const fallbackName = t({ en: 'the Nostr relays', es: 'los relays de Nostr' });
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // Simulated or real, a dead route says the same thing here: the file is
   // coming through the fallback, and it still needs this response first.
@@ -139,33 +124,6 @@ export function AnswerReturn({
               })}
         </p>
       </div>
-
-      {/* The Tor bootstrap. It costs minutes, so saying nothing would look
-          like a page doing nothing. Which of the two routes it is — the one
-          behind the direct attempt, or the only one left — is what the
-          sentence after it settles. */}
-      {torStatus && (
-        <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">
-            {fallbackOnly
-              ? t({ en: 'Preparing Tor:', es: 'Preparando Tor:' })
-              : t({
-                  en: 'Preparing the Tor fallback:',
-                  es: 'Preparando el respaldo por Tor:',
-                })}
-          </span>{' '}
-          {torStatus}{' '}
-          {fallbackOnly
-            ? t({
-                en: 'This is the route the file will take; it has to finish before the transfer can start.',
-                es: 'Esta es la ruta que tomará el archivo; tiene que terminar antes de que pueda empezar la transferencia.',
-              })
-            : t({
-                en: 'The direct connection is being tried at the same time and does not wait for this.',
-                es: 'La conexión directa se está intentando al mismo tiempo y no espera a esto.',
-              })}
-        </div>
-      )}
 
       {/* Advanced options: only where a relay path exists to fall back to,
           and closed by default. */}

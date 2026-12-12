@@ -91,10 +91,9 @@ behind a portability layer:
      prints the response, and `--simulate-no-direct` stands in for the tab's
      switch of that name. Codes are carried as text, since a terminal has no
      camera, and are the same text the tab copies and pastes, so either end can
-     be a tab. Both fallbacks run: the Nostr file relay, with the relay cache in
+     be a tab. The Nostr fallback stores relay health in
      `relay-cache.json` — protected by `flock` on `relay-cache.lock` on Unix
-     and a named mutex on Windows so concurrent senders keep each other's verdicts — and
-     with `--anonymous` the Tor one. The engine in
+     and a named mutex on Windows so concurrent senders keep each other's verdicts. The engine in
      `src/lib/code-exchange` takes what differs per host as an `ExchangeHost`.
    - **3b** (done): `send --pin <path>...` shows a PIN to read out — a fresh
      one every two minutes, and on demand from the terminal UI — and takes
@@ -102,8 +101,7 @@ behind a portability layer:
      or a byte of the file leaves — the sealed confirm naming the file goes
      out first, so the receiver knows what it is being offered when it reads
      the code out; `receive --pin` reads a PIN, or a PIN link, and shows that
-     code. With `--anonymous` the handshake itself rides the onion relay pool,
-     which the receiver infers from the PIN's length. The handshake both hosts
+     code. The handshake both hosts
      run is in `src/lib/pin-exchange`, which the tab's `usePinSend` and
      `usePinReceive` and the CLI's `cli/pin` drive; the codes it carries are
      the Code Exchange session of phase 3a, sealed.
@@ -123,7 +121,7 @@ behind a portability layer:
      - The send side mirrors the tab's send tab: a path picker that marks
        files and folders, then the tab's three modes in the tab's order —
        Code Exchange (selected), PIN Exchange, Tor Onion Service — with the
-       same advanced options for anonymous transfers and the Tor bridge.
+       same choice of bridge for Tor transfers.
        The receive side mirrors the
        tab's receive screen: one field, and the mode read off what is pasted
        with the tab's own `classifyReceiveText`, with the same Tor bridge

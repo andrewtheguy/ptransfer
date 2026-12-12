@@ -20,15 +20,9 @@
 //                     the link its QR code holds — with `&l=es` on it when
 //                     the tab is in Spanish — the way a person pastes a
 //                     scanned link into a terminal
-//   web-to-cli-anonymous
-//                     a tab sends with Anonymous signaling and relay on, the
-//                     CLI receives simulating no direct route, so the file
-//                     goes through Tor; a fresh tab bootstraps Tor cold, so
-//                     this takes minutes and runs only when asked for
 //
 // Environment:
-//   SCENARIOS           comma-separated scenarios to run (default: all but
-//                       the anonymous one)
+//   SCENARIOS           comma-separated scenarios to run (default all)
 //   UI_LANG             the language both ends speak, `en` (default) or `es`:
 //                       the tab opens the `/es/` pages and is driven by their
 //                       Spanish labels, and the CLI runs with `--lang es`
@@ -65,16 +59,15 @@ import {
   withTimeout,
 } from './support/live-harness.ts';
 
-const DEFAULT_SCENARIOS = [
+const KNOWN_SCENARIOS = [
   'web-to-cli',
   'cli-to-web',
   'web-to-cli-relay',
   'cli-to-web-relay',
   'web-to-cli-pin-link',
 ];
-const KNOWN_SCENARIOS = [...DEFAULT_SCENARIOS, 'web-to-cli-anonymous'];
 const SCENARIOS = new Set(
-  (process.env.SCENARIOS ?? DEFAULT_SCENARIOS.join(','))
+  (process.env.SCENARIOS ?? KNOWN_SCENARIOS.join(','))
     .split(',')
     .map((s) => s.trim()),
 );
@@ -198,13 +191,8 @@ function pageUrl(path: string): string {
 async function webToCli(
   activeBrowser: PwBrowser,
   relay: boolean,
-  anonymous = false,
 ): Promise<void> {
-  const scenario = anonymous
-    ? 'web-to-cli-anonymous'
-    : relay
-      ? 'web-to-cli-relay'
-      : 'web-to-cli';
+  const scenario = relay ? 'web-to-cli-relay' : 'web-to-cli';
   console.log(`\n=== ${scenario} ===`);
   const source = await makePayload(
     `${scenario}.bin`,
@@ -218,14 +206,6 @@ async function webToCli(
   try {
     await page.goto(pageUrl('/send'), { waitUntil: 'domcontentloaded' });
     await page.locator('input[type="file"]').first().setInputFiles(source);
-    if (anonymous) {
-      await page
-        .getByText(t({ en: 'Advanced options', es: 'Opciones avanzadas' }), {
-          exact: true,
-        })
-        .click();
-      await page.locator('#send-anonymous-relay').click();
-    }
     await page
       .getByRole('button', {
         name: t({
@@ -523,9 +503,6 @@ try {
   if (SCENARIOS.has('web-to-cli-relay')) await webToCli(browser, true);
   if (SCENARIOS.has('cli-to-web-relay')) await cliToWeb(browser, true);
   if (SCENARIOS.has('web-to-cli-pin-link')) await webToCliPinLink(browser);
-  if (SCENARIOS.has('web-to-cli-anonymous')) {
-    await webToCli(browser, true, true);
-  }
   console.log(
     `\nAll Code Exchange CLI <-> web transfers (${UI_LANG}) passed in ${elapsed()}.`,
   );

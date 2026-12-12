@@ -70,18 +70,13 @@ export async function createCliHost(options: {
   };
 }
 
-/**
- * The bytes a fallback saved. The Tor fallback writes through the host's sink,
- * so its file is already in place; the relay fallback hands back what it
- * reassembled in memory, which is written out here the same way.
- */
+/** Write the reassembled relay payload to the destination. */
 export async function savedFrom(
   receipt: FallbackReceipt | 'switched' | null,
   host: CliExchangeHost,
 ): Promise<number> {
   if (receipt === null || receipt === 'switched')
     throw new Error(t({ en: 'Cancelled', es: 'Cancelado' }));
-  if (receipt.sink) return receipt.content.data.size;
   const { fileName, fileSize, mimeType } = receipt.content;
   const sink = await host.createSink({
     contentType: 'file',

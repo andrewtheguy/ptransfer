@@ -37,32 +37,20 @@ version, which is why the values here are constants and not negotiated.
 peer; the rest are modes specified by their own documents:
 
 - **Code Exchange** (the PT01 offer/answer, its ECDH key agreement, its answer
-  confirmation tag, and its anonymous Tor fallback), a mode with its own
+  confirmation tag, and its relay fallback), a mode with its own
   specification in [CODE_EXCHANGE_PROTOCOL.md](CODE_EXCHANGE_PROTOCOL.md).
   PIN Exchange carries its two codes (§4.8), so a PIN Exchange session runs
   that contract from the offer on — key schedule, direct attempt, and
-  fallbacks — and it governs all of it. What is fixed here is only how the
+  fallback — and it governs all of it. What is fixed here is only how the
   codes travel over the PIN session, and what a PIN receiver checks about an
   offer on top of what that contract checks. Its direct transfer uses §7 of
   this document, which is governed here; its multi-QR carriage is browser-only
   and is described in
   [ARCHITECTURE.md](ARCHITECTURE.md#code-exchange-signaling-srclibcode-signalingts).
 - The **Nostr file-relay data-path fallback** ([NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md)),
-  the clearnet fallback a Code Exchange offer's `relays` field selects —
+  the Nostr fallback a Code Exchange offer's `relays` field selects —
   whether a person carried that offer or a PIN session did. It is governed by
   its own document rather than by this one.
-- **Anonymous signaling** ([ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md)):
-  an experimental PIN Exchange option that carries this same handshake to a
-  disjoint pool of
-  onion-service relays through a Tor client, and announces itself by minting a
-  longer PIN. The handshake on the wire is identical; the transport and the PIN
-  length are not. It stays outside this document while the relay pool is
-  unmonitored and the option is experimental, and it is specified in its own
-  document, the way the Tor onion transfer mode is. Its offers ask for Code
-  Exchange's Tor fallback rather than the clearnet one (§4.8). Under this
-  document alone a PIN that is not exactly `PIN_LENGTH` characters (§1) is
-  rejected rather than attempted — the relay pool such a PIN names is not in
-  this document, so a transfer could not succeed anyway.
 - The **Tor onion transfer mode**, a transport specified separately by
   [TOR_TRANSPORT.md](TOR_TRANSPORT.md).
 - Storage strategy (in-memory vs OPFS scratch), relay health probing and
@@ -90,10 +78,7 @@ rationale and the browser-only parts.
 ## 1. PIN
 
 - **Length**: exactly 12 characters, ungrouped, case-sensitive. A PIN of any
-  other length MUST be rejected. (A 16-character variant exists, minted by the
-  anonymous-signaling option; it selects a relay pool outside this document
-  and is accepted under [ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md), never
-  this one.)
+  other length MUST be rejected.
 - **Alphabet** (`PIN_CHARSET`, 55 characters — letters and digits with the
   ambiguous `0`, `1`, `I`, `O`, `i`, `l`, `o` removed):
 
@@ -250,7 +235,7 @@ as the HKDF salt and a distinct info label:
 There is no PAKE content key. The file is encrypted under the content key of
 the Code Exchange session the handshake carries (§4.8) — the ECDH derivation
 of [CODE_EXCHANGE_PROTOCOL.md §3](CODE_EXCHANGE_PROTOCOL.md#3-key-schedule) —
-and so is everything either fallback derives. The PAKE's part is to
+and so is everything the relay fallback derives. The PAKE's part is to
 authenticate the two codes that agreement rides in.
 
 **AES-GCM framing** for sealed handshake payloads and carried codes:
@@ -532,17 +517,8 @@ The exchange:
    checks its confirmation tag exactly as Code Exchange does, refusing a
    mismatch before it acts on anything in it.
 
-On top of what Code Exchange itself checks, a PIN receiver MUST refuse an
-offer that:
-
-- describes a different file than the confirm delivered — `fileName`,
-  `fileSize`, and `mimeType` must all equal the confirm's
-  metadata (§4.7), which is what the confirmation code attests to; or
-- asks for a fallback on the other side of the PIN's privacy line. A standard
-  PIN's offer names clearnet `relays` or no fallback; an anonymous PIN's
-  ([ANONYMOUS_SIGNALING.md](ANONYMOUS_SIGNALING.md)) carries `anon: true` or
-  no fallback. A sender whose selection is over the Tor fallback's cap offers
-  none rather than the clearnet one.
+A PIN receiver MUST also refuse an offer if its `fileName`, `fileSize`, or
+`mimeType` differs from the metadata authenticated by the confirmation code (§4.7).
 
 The seal is what authenticates the codes here, where a person's hand does in
 Code Exchange: only the two ends of the locked PAKE session hold the signals

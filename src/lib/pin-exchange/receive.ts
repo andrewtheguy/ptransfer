@@ -124,7 +124,7 @@ export interface PinClaimReport {
 }
 
 export interface PinClaimOptions {
-  /** The signaling client, already connected to this PIN kind's pool. */
+  /** The signaling client, already connected to the signaling relays. */
   client: NostrClient;
   /**
    * The PIN's SPAKE2 password scalar, wiped as soon as the claims settle. The
@@ -765,16 +765,11 @@ export async function pinReceiverConfirmation(
  * Take in the connection offer the sender carried over the sealed channel,
  * once the humans have compared their codes.
  *
- * Two rules past the ordinary Code Exchange ones, both of which this side can
- * only check here: the offer must describe the same file the confirm did —
- * the code the humans compared is bound to that metadata — and its fallback
- * must stay on the side of the privacy line the PIN's kind drew. An anonymous
- * transfer never hands either device's address to a clearnet relay, and an
- * ordinary one has no Tor client to run the other kind.
+ * The offer must describe the same file as the confirmation code.
  */
 export async function acceptPinOffer(
   offerCode: Uint8Array,
-  expected: { metadata: TransferMetadata; anonymous: boolean },
+  expected: { metadata: TransferMetadata },
 ): Promise<AcceptedOffer> {
   const offer = acceptOffer(await readOffer(offerCode));
   if (!sameTransferMetadata(offer.metadata, expected.metadata)) {
@@ -783,22 +778,6 @@ export async function acceptPinOffer(
         en: "The sender's connection offer describes a different file than it confirmed. Start a new transfer.",
         es: 'La oferta de conexión del emisor describe un archivo distinto del que confirmó. Inicia una nueva transferencia.',
       }),
-    );
-  }
-  if (
-    offer.fallback !== 'none' &&
-    offer.fallback !== (expected.anonymous ? 'anonymous' : 'relay')
-  ) {
-    throw new Error(
-      expected.anonymous
-        ? t({
-            en: "The sender's connection offer asks for a clearnet fallback, which anonymous signaling never uses. Start a new transfer.",
-            es: 'La oferta de conexión del emisor pide una alternativa por la red abierta, que la señalización anónima nunca usa. Inicia una nueva transferencia.',
-          })
-        : t({
-            en: "The sender's connection offer asks for the Tor fallback, which only an anonymous PIN uses. Start a new transfer.",
-            es: 'La oferta de conexión del emisor pide la alternativa por Tor, que solo usa un PIN anónimo. Inicia una nueva transferencia.',
-          }),
     );
   }
   return offer;

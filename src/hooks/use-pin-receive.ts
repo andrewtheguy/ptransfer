@@ -9,16 +9,15 @@ import {
   receiveOverFallback,
   unrelayableError,
 } from '@/lib/code-exchange/receive';
-import { createTorProgress } from '@/lib/code-exchange/tor-progress';
 import { wipeBufferSource } from '@/lib/crypto';
 import { P2PConnectionError } from '@/lib/errors';
 import { t } from '@/lib/i18n';
 import {
   awaitCarriedOffer,
+  DEFAULT_RELAYS,
   type NostrClient,
   type TransferState,
 } from '@/lib/nostr';
-import { AnonymousSignalingTransport } from '@/lib/nostr/anonymous-transport';
 import type { createTransferPool } from '@/lib/nostr-file/transfer-pool';
 import {
   acceptPinOffer,
@@ -28,12 +27,7 @@ import {
   OFFER_WAIT_TIMEOUT_MS,
   pinReceiverConfirmation,
 } from '@/lib/pin-exchange/receive';
-import {
-  openPinSignaling,
-  pinSignalingRelays,
-} from '@/lib/pin-exchange/signaling';
-import type { TorBridge } from '@/lib/tor/bridge';
-import { bootstrapTorClient } from '@/lib/tor/client';
+import { openPinSignaling } from '@/lib/pin-exchange/signaling';
 import type { PinKeyMaterial, ReceivedContent } from '@/lib/types';
 import type { WebRTCConnection } from '@/lib/webrtc';
 
@@ -42,22 +36,7 @@ import type { WebRTCConnection } from '@/lib/webrtc';
  * `lib/pin-exchange/receive.ts` and the Code Exchange session it settles into.
  * The CLI's counterpart is `cli/pin/receive.ts`, on the same two.
  *
- * What is left here is the page's own half: the state the tab renders, the
- * storage a received file lands in until it is downloaded, and the browser's
- * way of starting a Tor client.
  */
-
-/**
- * How this receiver reaches the relays, read off the PIN rather than asked
- * for: an anonymous-length PIN can only have been published on the onion
- * pool, so the only thing left to choose is which Snowflake bridge this tab
- * uses to get there.
- */
-export interface PinReceiveOptions {
-  anonymous: boolean;
-  /** Which Snowflake bridge to reach Tor through. Ignored when not anonymous. */
-  bridge: TorBridge;
-}
 
 export interface UsePinReceiveReturn {
   state: TransferState;
@@ -67,10 +46,7 @@ export interface UsePinReceiveReturn {
    * moment the rendezvous payload opens until the sender's confirm arrives.
    */
   confirmationCode: string | null;
-  receive: (
-    pinMaterial: PinKeyMaterial,
-    options: PinReceiveOptions,
-  ) => Promise<void>;
+  receive: (pinMaterial: PinKeyMaterial) => Promise<void>;
   cancel: () => void;
   reset: () => void;
 }
@@ -85,10 +61,6 @@ export function usePinReceive(): UsePinReceiveReturn {
   const receivingRef = useRef(false);
   // Distinguishes invocations; see the note where a run claims one.
   const runIdRef = useRef(0);
-  // Closes everything the current run holds open: its relay client, the Tor
-  // client behind an anonymous transfer, the wait for the sender's offer, the
-  // peer connection, and the fallback's pool. Set by the run, called by
-  // cancel.
   const releaseRef = useRef<(() => void) | null>(null);
   // Storage backing the in-flight or completed transfer. Discarded whenever
   // the payload it backs is abandoned; kept after completion because
@@ -124,27 +96,17 @@ export function usePinReceive(): UsePinReceiveReturn {
   useEffect(() => () => reset(), [reset]);
 
   const receive = useCallback(
-    async (pinMaterial: PinKeyMaterial, options: PinReceiveOptions) => {
+    async (pinMaterial: PinKeyMaterial) => {
       // Guard against concurrent invocations
       if (receivingRef.current) return;
       receivingRef.current = true;
       cancelledRef.current = false;
-      // Each invocation owns this hook's shared refs only until the next one
-      // starts. That used to be close to academic — connecting took seconds —
-      // but an anonymous transfer can sit inside a five-minute Tor bootstrap,
-      // which is long enough for the user to cancel and start another one
-      // underneath it. `cancel()` clears the guard the next run checks, so the
-      // superseded run wakes into a hook that is no longer its own: its
-      // `cancelledRef` read comes back false because the new run reset it, and
-      // its cleanup would report state and close a client that now belong to
-      // the replacement. A run id is what tells the two apart.
       const runId = ++runIdRef.current;
       const superseded = () => runIdRef.current !== runId;
       const abandoned = () => cancelledRef.current || superseded();
       // What this run holds open, closed by this run whoever owns the ref by
       // then — and by cancel, which reaches it through releaseRef.
       let client: NostrClient | null = null;
-      let transport: AnonymousSignalingTransport | null = null;
       let closeCarriage: (() => void) | null = null;
       const rtcHolder: { current: WebRTCConnection | null } = { current: null };
       const poolHolder: {
@@ -161,8 +123,6 @@ export function usePinReceive(): UsePinReceiveReturn {
         closeCarriage = null;
         client?.close();
         client = null;
-        transport?.close();
-        transport = null;
       };
       const cancelRelease = () => release();
       releaseRef.current = cancelRelease;
@@ -189,36 +149,10 @@ export function usePinReceive(): UsePinReceiveReturn {
           return;
         }
 
-        // One Tor client for the whole anonymous transfer: its relay sockets
-        // carry the handshake, and the Tor fallback reaches the sender's
-        // onion service through it if no direct route opens.
-        const torProgress = createTorProgress();
-        let bootstrapOnScreen = true;
-        if (options.anonymous) {
-          const onStatus = (message: string) => {
-            torProgress.push(message);
-            if (bootstrapOnScreen && !abandoned()) {
-              setState({ status: 'connecting', message });
-            }
-          };
-          transport = new AnonymousSignalingTransport({
-            bootstrap: () =>
-              bootstrapTorClient({ bridge: options.bridge, onStatus }),
-          });
-        }
-
-        // The pools are disjoint, so which one is right was settled by the
-        // PIN's length; see ANONYMOUS_SIGNALING_RELAYS.
-        const relays = pinSignalingRelays(options.anonymous);
         client = await openPinSignaling({
-          anonymous: options.anonymous,
-          transport,
           isCancelled: abandoned,
           report: (message) => {
             if (!abandoned()) setState({ status: 'connecting', message });
-          },
-          onTorUp: () => {
-            bootstrapOnScreen = false;
           },
         });
         if (!client || abandoned()) return;
@@ -262,7 +196,7 @@ export function usePinReceive(): UsePinReceiveReturn {
           },
           useWebRTC: false,
           currentRelays: nostr.getRelays(),
-          totalRelays: relays.length,
+          totalRelays: DEFAULT_RELAYS.length,
         });
 
         // The sender publishes nothing past its confirm until its operator
@@ -301,12 +235,11 @@ export function usePinReceive(): UsePinReceiveReturn {
           contentType: 'file',
           fileMetadata,
           currentRelays: nostr.getRelays(),
-          totalRelays: relays.length,
+          totalRelays: DEFAULT_RELAYS.length,
         });
 
         const offer = await acceptPinOffer(offerCode, {
           metadata,
-          anonymous: options.anonymous,
         });
 
         const keys = await deriveAnswerKeys(offer);
@@ -358,9 +291,6 @@ export function usePinReceive(): UsePinReceiveReturn {
           const receipt = await receiveOverFallback({
             offer,
             keys,
-            host: BROWSER_EXCHANGE_HOST,
-            transport,
-            torProgress,
             hold: null,
             poolHolder,
             switchedBack: () => false,
@@ -369,15 +299,7 @@ export function usePinReceive(): UsePinReceiveReturn {
               if (!abandoned()) setState(update);
             },
           });
-          if (!receipt || receipt === 'switched') return;
-          if (abandoned()) {
-            void receipt.sink?.discard();
-            return;
-          }
-          // Held like a direct receive's sink: a reset, the next receive, or
-          // unmounting discards it. The direct attempt was disposed above, so
-          // there is no other sink in the ref to lose.
-          sinkRef.current = receipt.sink ?? null;
+          if (!receipt || receipt === 'switched' || abandoned()) return;
           setReceivedContent(receipt.content);
           setState({
             status: 'complete',

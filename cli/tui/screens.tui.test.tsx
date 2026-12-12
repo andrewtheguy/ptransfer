@@ -41,7 +41,7 @@ const ONION = 'zrmxlosp6cvmkhxwhx7267wkvqyztsrmloqw76eu4fhn2gsbg5zk4kad.onion';
  * The candidates here are distinct, as a real gather's are — a repeated one
  * deflates away and would make the code look far shorter than it is.
  */
-function code(candidates: number, anonymous = false): string {
+function code(candidates: number): string {
   const sdp = `v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:Nx2R\r\na=ice-pwd:gY0Xx3vBqLpZkE8sWtCfRmDn\r\na=fingerprint:sha-256 8D:4A:2F:9C:1B:6E:73:A0:55:CD:12:EF:34:90:7B:26:48:F1:AC:5D:9E:03:B8:61:2C:D7:4F:8A:15:60:E9:3B\r\na=setup:actpass\r\na=mid:0\r\na=sctp-port:5000\r\n`;
   return generateMutualClipboardData(
     generateMutualOfferBinary(
@@ -58,17 +58,7 @@ function code(candidates: number, anonymous = false): string {
         mimeType: 'application/zip',
         publicKey: crypto.getRandomValues(new Uint8Array(65)),
         salt: crypto.getRandomValues(new Uint8Array(16)),
-        // An anonymous offer names no relays: its pool is a constant both
-        // sides hold, and it is the one kind of code that starts Tor.
-        ...(anonymous
-          ? { anonymous: true }
-          : {
-              relays: [
-                'wss://relay.damus.io',
-                'wss://nos.lol',
-                'wss://nostr.wine',
-              ],
-            }),
+        relays: ['wss://relay.damus.io', 'wss://nos.lol', 'wss://nostr.wine'],
       },
     ),
   );
@@ -363,110 +353,73 @@ describe('the send mode screen', () => {
 
   it('opens on Code Exchange, as the tab does, and starts it', async () => {
     const root = await tree();
-    const started: { mode: string; anonymous: boolean }[] = [];
+    const started: { mode: string }[] = [];
     const screen = await draw(
       <SendMode
         paths={[join(root, 'notes.txt')]}
-        onStart={(choice) =>
-          started.push({ mode: choice.mode, anonymous: choice.anonymous })
-        }
+        onStart={(choice) => started.push({ mode: choice.mode })}
         onCancel={() => {}}
       />,
     );
-    expect(screen.frame()).toContain('[ ] Anonymous signaling and relay');
     screen.mockInput.pressEnter();
     await screen.settle();
-    expect(started).toEqual([{ mode: 'code', anonymous: false }]);
+    expect(started).toEqual([{ mode: 'code' }]);
   });
 
   it('starts PIN Exchange one row below Code Exchange', async () => {
     const root = await tree();
-    const started: { mode: string; anonymous: boolean }[] = [];
+    const started: { mode: string }[] = [];
     const screen = await draw(
       <SendMode
         paths={[join(root, 'notes.txt')]}
-        onStart={(choice) =>
-          started.push({ mode: choice.mode, anonymous: choice.anonymous })
-        }
+        onStart={(choice) => started.push({ mode: choice.mode })}
         onCancel={() => {}}
       />,
     );
     screen.mockInput.pressArrow('down');
     await screen.settle();
-    expect(screen.frame()).toContain('[ ] Anonymous signaling (experimental)');
     screen.mockInput.pressEnter();
     await screen.settle();
-    expect(started).toEqual([{ mode: 'pin', anonymous: false }]);
+    expect(started).toEqual([{ mode: 'pin' }]);
   });
 
-  it('starts Code Exchange with the anonymous fallback the a key turns on', async () => {
+  it('starts a Tor transfer from the third row', async () => {
     const root = await tree();
-    const started: { mode: string; anonymous: boolean }[] = [];
+    const started: { mode: string }[] = [];
     const screen = await draw(
       <SendMode
         paths={[join(root, 'notes.txt')]}
-        onStart={(choice) =>
-          started.push({ mode: choice.mode, anonymous: choice.anonymous })
-        }
+        onStart={(choice) => started.push({ mode: choice.mode })}
         onCancel={() => {}}
       />,
     );
-    screen.mockInput.pressKey('a');
-    await screen.settle();
-    expect(screen.frame()).toContain('[x] Anonymous signaling and relay');
-    screen.mockInput.pressEnter();
-    await screen.settle();
-    expect(started).toEqual([{ mode: 'code', anonymous: true }]);
-  });
-
-  it('leaves the anonymous option off the Tor mode, which has none', async () => {
-    const root = await tree();
-    const started: { mode: string; anonymous: boolean }[] = [];
-    const screen = await draw(
-      <SendMode
-        paths={[join(root, 'notes.txt')]}
-        onStart={(choice) =>
-          started.push({ mode: choice.mode, anonymous: choice.anonymous })
-        }
-        onCancel={() => {}}
-      />,
-    );
-    // Turned on where it exists, then carried down to the row that has no
-    // such option: the row is gone, and so is what it would have turned on.
-    screen.mockInput.pressKey('a');
-    await screen.settle();
-    expect(screen.frame()).toContain('[x] Anonymous signaling');
     screen.mockInput.pressArrow('down');
     screen.mockInput.pressArrow('down');
     await screen.settle();
-    expect(screen.frame()).not.toContain('Anonymous signaling');
-    // And the key does nothing here, rather than changing an unseen setting.
-    screen.mockInput.pressKey('a');
-    await screen.settle();
     screen.mockInput.pressEnter();
     await screen.settle();
-    expect(started).toEqual([{ mode: 'tor', anonymous: false }]);
+    expect(started).toEqual([{ mode: 'tor' }]);
   });
 
   it('starts on the setting the key changed, even in one batch with enter', async () => {
     const root = await tree();
-    const started: { anonymous: boolean; bridge: string }[] = [];
+    const started: { bridge: string }[] = [];
     const screen = await draw(
       <SendMode
         paths={[join(root, 'notes.txt')]}
-        onStart={(choice) =>
-          started.push({ anonymous: choice.anonymous, bridge: choice.bridge })
-        }
+        onStart={(choice) => started.push({ bridge: choice.bridge })}
         onCancel={() => {}}
       />,
     );
     // No settle between them: both keys are handled before React has
     // committed anything the first one changed.
-    screen.mockInput.pressKey('a');
+    screen.mockInput.pressArrow('down');
+    screen.mockInput.pressArrow('down');
+    await screen.settle();
     screen.mockInput.pressKey('b');
     screen.mockInput.pressEnter();
     await screen.settle();
-    expect(started).toEqual([{ anonymous: true, bridge: 'webrtc' }]);
+    expect(started).toEqual([{ bridge: 'webrtc' }]);
   });
 });
 
@@ -535,27 +488,7 @@ describe('the receive screen', () => {
     expect(screen.frame()).toContain('A PIN Exchange PIN');
     screen.mockInput.pressEnter();
     await screen.settle();
-    expect(accepted).toEqual([{ kind: 'pin', pin, anonymous: false }]);
-  });
-
-  it('says an anonymous PIN goes through Tor, and offers the bridge', async () => {
-    const accepted: unknown[] = [];
-    const pin = generatePin('anonymous');
-    const screen = await draw(
-      <ReceiveInputScreen
-        bridge="websocket"
-        onBridge={() => {}}
-        onAccept={(what) => accepted.push(what)}
-        onCancel={() => {}}
-      />,
-    );
-    await screen.mockInput.pasteBracketedText(pin);
-    await screen.settle();
-    expect(screen.frame()).toContain('anonymous, so its handshake is over Tor');
-    expect(screen.frame()).toContain('Tor bridge');
-    screen.mockInput.pressEnter();
-    await screen.settle();
-    expect(accepted).toEqual([{ kind: 'pin', pin, anonymous: true }]);
+    expect(accepted).toEqual([{ kind: 'pin', pin }]);
   });
 
   it('refuses text that is none of the three', async () => {
@@ -667,21 +600,6 @@ describe('the receive screen', () => {
     screen.mockInput.pressTab();
     await screen.settle();
     expect(bridges).toEqual([]);
-  });
-
-  it('names the bridge for an anonymous code, and says why', async () => {
-    const screen = await draw(
-      <ReceiveInputScreen
-        bridge="websocket"
-        onBridge={() => {}}
-        onAccept={() => {}}
-        onCancel={() => {}}
-      />,
-    );
-    await screen.mockInput.pasteBracketedText(code(16, true));
-    await screen.settle();
-    expect(screen.frame()).toContain('anonymous, so its fallback is over Tor');
-    expect(screen.frame()).toContain('Tor bridge: Snowflake WebSocket');
   });
 });
 
@@ -1206,7 +1124,7 @@ describe('in Spanish', () => {
     expect(hintLine(frame)).toBe('↑↓ elegir  ·  enter abrir  ·  ctrl-c salir');
   });
 
-  it('names the three modes and the anonymous option on one line each', async () => {
+  it('names the three modes on one line each', async () => {
     setLocale('es');
     const root = await tree();
     const screen = await draw(
@@ -1222,33 +1140,7 @@ describe('in Spanish', () => {
       'Recomendado — copia tu código y pega la respuesta',
     );
     expect(frame).toContain('Servicio onion de Tor');
-    expect(frame).toContain(
-      '[ ] Señalización y relay anónimos (experimental)   a para activar',
-    );
     expect(hintLine(frame)).toBe('↑↓ elegir  ·  enter iniciar  ·  esc atrás');
-  });
-
-  it('reads an anonymous PIN off the field and names the bridge', async () => {
-    setLocale('es');
-    const screen = await draw(
-      <ReceiveInputScreen
-        bridge="websocket"
-        onBridge={() => {}}
-        onAccept={() => {}}
-        onCancel={() => {}}
-      />,
-    );
-    await screen.mockInput.pasteBracketedText(generatePin('anonymous'));
-    await screen.settle();
-    const frame = screen.frame();
-    expect(frame).toContain('Pega lo que te dio el emisor');
-    expect(frame).toContain(
-      'Un PIN de Intercambio por PIN · anónimo: su negociación va por Tor',
-    );
-    expect(frame).toContain(
-      'Puente de Tor: Snowflake WebSocket   tab para cambiar',
-    );
-    expect(hintLine(frame)).toBe('enter continuar  ·  esc atrás');
   });
 
   it('shows what was handed under a translated label, keyed on the English one', async () => {

@@ -69,13 +69,6 @@ const MODES: ModeExample[] = [
           es: 'muestra un código para el receptor y luego pide su respuesta; varios archivos o una carpeta se envían como un solo ZIP',
         },
       },
-      {
-        command: 'ptransfer send --code --anonymous ./report.pdf',
-        comment: {
-          en: 'falls back through Tor instead of public Nostr relays',
-          es: 'usa Tor como respaldo en lugar de los relays públicos de Nostr',
-        },
-      },
     ],
     receiver: [
       {
@@ -119,13 +112,6 @@ const MODES: ModeExample[] = [
         comment: {
           en: 'shows a PIN to read out, a fresh one every couple of minutes, then asks for the confirmation code the receiver shows',
           es: 'muestra un PIN para dictarlo, uno nuevo cada par de minutos, y luego pide el código de confirmación que muestra el receptor',
-        },
-      },
-      {
-        command: 'ptransfer send --pin --anonymous ./report.pdf',
-        comment: {
-          en: 'the same, with the handshake carried through Tor',
-          es: 'lo mismo, con la negociación a través de Tor',
         },
       },
     ],
@@ -244,22 +230,9 @@ const TUI_SEND_OPTIONS: {
   },
 ];
 
-const TUI_ANONYMOUS_LABEL: Record<ModeValue, Localized | null> = {
-  pin: {
-    en: 'Anonymous signaling (experimental)',
-    es: 'Señalización anónima (experimental)',
-  },
-  code: {
-    en: 'Anonymous signaling and relay (experimental)',
-    es: 'Señalización y relay anónimos (experimental)',
-  },
-  tor: null,
-};
-
 /** The terminal UI's Send screen with `mode` highlighted. */
 function TuiSendMock({ mode }: { mode: ModeValue }) {
   const t = useT();
-  const anonymous = TUI_ANONYMOUS_LABEL[mode];
   return (
     <TuiScreen
       title={t({ en: 'Send', es: 'Enviar' })}
@@ -291,18 +264,17 @@ function TuiSendMock({ mode }: { mode: ModeValue }) {
           </div>
         );
       })}
-      <TerminalGap />
-      <div className={TUI_COLORS.heading}>
-        {anonymous
-          ? t({
-              en: `[ ] ${anonymous.en}   a to turn on`,
-              es: `[ ] ${anonymous.es}   a para activar`,
-            })
-          : t({
+      {mode === 'tor' && (
+        <>
+          <TerminalGap />
+          <div className={TUI_COLORS.heading}>
+            {t({
               en: 'Tor bridge: Snowflake WebSocket   b to change',
               es: 'Puente de Tor: Snowflake WebSocket   b para cambiar',
             })}
-      </div>
+          </div>
+        </>
+      )}
     </TuiScreen>
   );
 }

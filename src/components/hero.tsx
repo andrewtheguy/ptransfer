@@ -42,8 +42,8 @@ export function Hero() {
 
           <p className="mt-3 max-w-md text-pretty text-base text-muted-foreground sm:mt-4 sm:text-lg">
             {t({
-              en: 'Share files and folders straight from your device with end-to-end encryption. No accounts or central file server: use direct WebRTC with an encrypted Code Exchange fallback, or avoid a direct peer connection with Tor Onion Service.',
-              es: 'Comparte archivos y carpetas directamente desde tu dispositivo con cifrado de extremo a extremo. Sin cuentas ni servidor central de archivos: usa WebRTC directo con un respaldo cifrado en Intercambio por código, o evita la conexión directa entre dispositivos con un servicio onion de Tor.',
+              en: 'Share files and folders straight from your device with end-to-end encryption. No accounts or central file server: use direct WebRTC with an encrypted Nostr relay fallback, or avoid a direct peer connection with Tor Onion Service.',
+              es: 'Comparte archivos y carpetas directamente desde tu dispositivo con cifrado de extremo a extremo. Sin cuentas ni servidor central de archivos: usa WebRTC directo con un respaldo cifrado por relays de Nostr, o evita la conexión directa entre dispositivos con un servicio onion de Tor.',
             })}
           </p>
 

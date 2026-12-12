@@ -3,7 +3,6 @@ import {
   type AnswerConfirmationSigner,
   computeOfferTranscriptHash,
   generateMutualAnswerBinary,
-  isAnonymousOffer,
   parseMutualPayload,
   relaysFromOffer,
   type SignalingPayload,
@@ -17,18 +16,12 @@ import {
   SLOW_TRANSPORT_MAX_BYTES,
   TRANSFER_EXPIRATION_MS,
 } from '@/lib/crypto';
-import { wipeBufferSource } from '@/lib/crypto/memory';
 import type { DuplexChannel } from '@/lib/duplex-channel';
 import { P2PConnectionError } from '@/lib/errors';
 import { formatFileSize } from '@/lib/file-utils';
 import { type Localized, t } from '@/lib/i18n';
 import { acceptLanes, type Lanes } from '@/lib/lanes';
 import type { FileMetadata, TransferMetadata } from '@/lib/nostr';
-import {
-  ANONYMOUS_RELAY_CONNECTION_TIMEOUT_MS,
-  type AnonymousSignalingTransport,
-} from '@/lib/nostr/anonymous-transport';
-import { ANONYMOUS_SIGNALING_RELAYS } from '@/lib/nostr/relays';
 import { receiveFileLive } from '@/lib/nostr-file/download-live';
 import { deriveRelaySession } from '@/lib/nostr-file/session';
 import type { NostrFileTransferStats } from '@/lib/nostr-file/stats';
@@ -38,15 +31,10 @@ import {
   createTransferReceiver,
   type TransferReceiver,
 } from '@/lib/p2p-transfer';
-import {
-  deriveOnionPassword,
-  receiveOverAnonymousRelay,
-} from '@/lib/tor/code-relay';
 import type { ReceivedContent } from '@/lib/types';
 import { WebRTCConnection } from '@/lib/webrtc';
 import { getWebRTCConfig } from '@/lib/webrtc-config';
 import type { ExchangeHost } from './host';
-import type { TorProgress } from './tor-progress';
 
 /**
  * The receiving half of a Code Exchange session, whichever way its two codes
@@ -121,22 +109,11 @@ export interface AcceptedOffer {
   metadata: TransferMetadata;
   salt: Uint8Array;
   senderPublicKey: Uint8Array;
-  /**
-   * Which fallback the offer asks for. The sender's choice alone, and the
-   * only thing that decides it: the receiving side has nothing to turn on.
-   */
-  fallback: 'relay' | 'anonymous' | 'none';
-  /**
-   * The control relays of that fallback, or null when there is none. An
-   * anonymous offer names none because its pool is a constant both sides
-   * hold, so everything downstream reads this rather than the offer's list.
-   */
   fallbackRelays: string[] | null;
 }
 
 /**
- * Check an offer's session and description, and settle which fallback it
- * asks for. Throws with the reason on anything this side will not act on.
+ * Check the session, file description and optional fallback relays.
  */
 export function acceptOffer({
   payload,
@@ -185,7 +162,6 @@ export function acceptOffer({
     );
   }
 
-  const anonymous = isAnonymousOffer(payload);
   const offerRelays = relaysFromOffer(payload);
   return {
     payload,
@@ -199,8 +175,7 @@ export function acceptOffer({
     },
     salt: new Uint8Array(salt),
     senderPublicKey: new Uint8Array(payload.publicKey),
-    fallback: anonymous ? 'anonymous' : offerRelays ? 'relay' : 'none',
-    fallbackRelays: anonymous ? [...ANONYMOUS_SIGNALING_RELAYS] : offerRelays,
+    fallbackRelays: offerRelays,
   };
 }
 
@@ -240,11 +215,10 @@ export function unrelayableError(
 ): P2PConnectionError {
   if (offer.metadata.fileSize <= SLOW_TRANSPORT_MAX_BYTES) return error;
   const limit = formatFileSize(SLOW_TRANSPORT_MAX_BYTES);
-  const via = offer.fallback === 'anonymous' ? 'Tor' : 'Nostr';
   return new P2PConnectionError(
     t({
-      en: `${error.message}. The file is over ${limit}, so it cannot be relayed through ${via} either.`,
-      es: `${error.message}. El archivo supera ${limit}, así que tampoco se puede retransmitir por ${via}.`,
+      en: `${error.message}. The file is over ${limit}, so it cannot be relayed through Nostr either.`,
+      es: `${error.message}. El archivo supera ${limit}, así que tampoco se puede retransmitir por Nostr.`,
     }),
   );
 }
@@ -606,18 +580,8 @@ const RELAY_FALLBACK_MESSAGE: Localized = {
   en: 'No direct connection — receiving the file through Nostr instead',
   es: 'No hay conexión directa — el archivo se recibe por Nostr',
 };
-const TOR_FALLBACK_MESSAGE: Localized = {
-  en: 'No direct connection — receiving the file through Tor instead',
-  es: 'No hay conexión directa — el archivo se recibe por Tor',
-};
-
-/** What the fallback's control relays are called on screen. */
-export function fallbackMessage(offer: AcceptedOffer): string {
-  return t(
-    offer.fallback === 'anonymous'
-      ? TOR_FALLBACK_MESSAGE
-      : RELAY_FALLBACK_MESSAGE,
-  );
+export function fallbackMessage(): string {
+  return t(RELAY_FALLBACK_MESSAGE);
 }
 
 /** A file the fallback delivered, and what to say about it. */
@@ -625,24 +589,17 @@ export interface FallbackReceipt {
   content: ReceivedContent;
   message: string;
   stats?: NostrFileTransferStats;
-  /** The storage behind `content.data`, when it has any, for the caller to discard. */
-  sink?: AppendSink;
 }
 
 export interface FallbackReceiveOptions {
   offer: AcceptedOffer;
   keys: AnswerKeys;
-  /** What the Tor fallback writes the file to. */
-  host: ExchangeHost;
-  /** The Tor client an anonymous offer's fallback runs on. */
-  transport: AnonymousSignalingTransport | null;
-  torProgress: TorProgress | null;
   /**
    * Set while the response has not reached the sender yet: nothing has begun
    * until the sender turns up on the control channel, so this is called in
-   * place of progress until then, with the Tor client's latest line.
+   * place of progress until then.
    */
-  hold: ((torStatus: string) => void) | null;
+  hold: (() => void) | null;
   /** Holds the control channel's pool, so a cancel can close it. */
   poolHolder: Holder<TransferPool>;
   /** True once the caller wants the fallback abandoned for a direct attempt. */
@@ -652,30 +609,11 @@ export interface FallbackReceiveOptions {
 }
 
 /**
- * Receive the file through whichever fallback the offer asked for. Resolves
+ * Receive the file through the Nostr relays named in the offer. Resolves
  * with the file, 'switched' when `switchedBack` ended it, or null when it was
  * cancelled.
  */
-export function receiveOverFallback(
-  opts: FallbackReceiveOptions,
-): Promise<FallbackReceipt | 'switched' | null> {
-  if (opts.offer.fallback === 'anonymous') {
-    if (!opts.transport) {
-      return Promise.reject(
-        new Error(
-          t({
-            en: 'The Tor fallback needs a Tor client, and none is running',
-            es: 'La alternativa por Tor necesita un cliente de Tor y no hay ninguno en marcha',
-          }),
-        ),
-      );
-    }
-    return receiveOverTorFallback(opts, opts.transport);
-  }
-  return receiveOverRelayFallback(opts);
-}
-
-async function receiveOverRelayFallback(
+export async function receiveOverFallback(
   opts: FallbackReceiveOptions,
 ): Promise<FallbackReceipt | 'switched' | null> {
   const { offer, keys, hold, switchedBack, isCancelled, report } = opts;
@@ -700,7 +638,7 @@ async function receiveOverRelayFallback(
     currentRelays: relays,
   };
   if (hold) {
-    hold('');
+    hold();
   } else {
     report({
       status: 'fetching',
@@ -730,7 +668,7 @@ async function receiveOverRelayFallback(
         // Nothing from the sender yet: hold instead of showing a progress
         // bar for a transfer the sender has not started.
         if (hold && !p.manifest) {
-          hold('');
+          hold();
           return;
         }
         const total = p.manifest?.fileSize ?? fileSize;
@@ -785,143 +723,5 @@ async function receiveOverRelayFallback(
       es: '¡Archivo recibido a través de los relays de Nostr!',
     }),
     stats: lastStats,
-  };
-}
-
-/**
- * The anonymous relay data path: the same session, an encrypted control
- * channel on the onion relay pool, and the file over the sender's onion
- * service rather than off storage relays.
- */
-async function receiveOverTorFallback(
-  opts: FallbackReceiveOptions,
-  transport: AnonymousSignalingTransport,
-): Promise<FallbackReceipt | 'switched' | null> {
-  const { offer, keys, hold, switchedBack, isCancelled, report } = opts;
-  const relays = offer.fallbackRelays ?? [...ANONYMOUS_SIGNALING_RELAYS];
-  const stopped = () => isCancelled() || switchedBack();
-  const torStatus = () => opts.torProgress?.latest() ?? '';
-
-  const relayState = {
-    contentType: 'file' as const,
-    fileMetadata: {
-      fileName: offer.metadata.fileName,
-      fileSize: offer.metadata.fileSize,
-      mimeType: offer.metadata.mimeType,
-    },
-    currentRelays: relays,
-  };
-  // Set once the sender has announced its service, which is the first moment
-  // anything is happening that a held response could report.
-  let senderPresent = hold === null;
-  const status = (message: string) => {
-    if (stopped()) return;
-    if (!senderPresent && hold) {
-      hold(torStatus());
-      return;
-    }
-    report({ status: 'fetching', message, ...relayState });
-  };
-
-  status(
-    `${t(TOR_FALLBACK_MESSAGE)}. ${
-      torStatus() ||
-      t({
-        en: 'Starting the Tor client...',
-        es: 'Iniciando el cliente de Tor...',
-      })
-    }`,
-  );
-  const session = await deriveRelaySession(keys.sharedSecretKey, offer.salt);
-  // Created only once the session is in hand, so a failed derivation leaves
-  // nothing open; from here the finally below destroys it.
-  const pool = createTransferPool({
-    websocketImplementation: transport.websocketImplementation,
-    connectionTimeoutMs: ANONYMOUS_RELAY_CONNECTION_TIMEOUT_MS,
-  });
-  opts.poolHolder.current = pool;
-  let payload: Blob;
-  let sink: AppendSink;
-  let received: FileMetadata;
-  try {
-    // From here until the client is up, its progress is the transfer's only
-    // progress, and a cold start is minutes.
-    const unfollow = opts.torProgress?.follow((message) =>
-      status(`${t(TOR_FALLBACK_MESSAGE)}. ${message}`),
-    );
-    let client: Awaited<ReturnType<typeof transport.torClient>>;
-    try {
-      client = await transport.torClient();
-    } finally {
-      unfollow?.();
-    }
-    if (switchedBack()) return 'switched';
-    if (isCancelled()) return null;
-    const receipt = await receiveOverAnonymousRelay({
-      client,
-      pool,
-      relays,
-      session,
-      since: Math.floor(offer.createdAt / 1000),
-      expiresAt: Math.floor((offer.createdAt + TRANSFER_EXPIRATION_MS) / 1000),
-      password: await deriveOnionPassword(keys.sharedSecretKey, offer.salt),
-      expected: offer.metadata,
-      createSink: (metadata) => opts.host.createSink(metadata),
-      isCancelled: stopped,
-      onAnnounced: () => {
-        senderPresent = true;
-      },
-      onStatus: (message) => status(`${t(TOR_FALLBACK_MESSAGE)}. ${message}`),
-      onProgress: (current, total) => {
-        if (stopped()) return;
-        report({
-          status: 'fetching',
-          message: t({
-            en: 'Receiving the file over Tor...',
-            es: 'Recibiendo el archivo por Tor...',
-          }),
-          progress: { current, total },
-          ...relayState,
-        });
-      },
-    });
-    payload = receipt.payload;
-    sink = receipt.sink;
-    received = {
-      fileName: receipt.metadata.fileName,
-      fileSize: payload.size,
-      mimeType: receipt.metadata.mimeType,
-    };
-  } catch (error) {
-    if (switchedBack()) return 'switched';
-    if (isCancelled()) return null;
-    throw error;
-  } finally {
-    // Nothing downstream took ownership: the control key was derived from
-    // these, and the content key came out of the handshake.
-    wipeBufferSource(session.keyBytes);
-    if (opts.poolHolder.current === pool) opts.poolHolder.current = null;
-    pool.destroy();
-  }
-
-  // A cancel that lands after the last frame leaves a payload nobody will
-  // read, so its scratch file goes now rather than at the next sweep.
-  if (isCancelled()) {
-    await sink.discard();
-    return null;
-  }
-  return {
-    content: {
-      contentType: 'file',
-      data: payload,
-      fileName: received.fileName,
-      fileSize: received.fileSize,
-      mimeType: received.mimeType,
-    },
-    message: t({
-      en: 'File received through Tor!',
-      es: '¡Archivo recibido a través de Tor!',
-    }),
-    sink,
   };
 }

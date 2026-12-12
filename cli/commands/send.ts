@@ -48,12 +48,12 @@ as one ZIP that keeps each folder's structure under its name.
 every couple of minutes until someone takes it. Once they have, they are shown
 the name and size of what is on offer, and a confirmation code: type that code
 in, and no connection offer and no byte of the file leaves this process until
-you have. With --anonymous the whole handshake goes through Tor.
+you have.
 
 --code prints a code for the receiver to paste into the web app or into
 ptransfer receive --code, then reads the response they give back from standard
 input. The file then goes over a direct connection; when none opens, through
-public Nostr relays, or with --anonymous through Tor, for files up to
+public Nostr relays for files up to
 100 MiB. The code is good for an hour.
 
 --tor publishes an onion service and prints the address and the one-time
@@ -65,10 +65,6 @@ options:
                            confirmation code
   --code                   hand the receiver a code and take back theirs
   --tor                    send over a Tor onion service
-  --anonymous              with --pin: carry the handshake, and a file that
-                           finds no direct route, through Tor rather than
-                           public Nostr relays; with --code: the fallback
-                           alone. The Tor options below say how to reach it
 ${TOR_OPTIONS_USAGE.en}
   -v, --verbose            show diagnostics and the Tor client's own log lines
   -h, --help
@@ -91,13 +87,12 @@ van en un solo ZIP que conserva la estructura de cada carpeta bajo su nombre.
 par de minutos hasta que alguien lo use. Cuando lo haga, verá el nombre y el
 tamaño de lo que se ofrece y un código de confirmación: escribe ese código
 aquí; ninguna oferta de conexión ni ningún byte del archivo sale de este
-proceso hasta que lo hagas. Con --anonymous, toda la negociación pasa por Tor.
+proceso hasta que lo hagas.
 
 --code muestra un código para que el receptor lo pegue en la aplicación web o
 en ptransfer receive --code, y luego lee de la entrada estándar la respuesta
 que te devuelva. El archivo va entonces por una conexión directa; si no se abre
-ninguna, a través de relays públicos de Nostr, o con --anonymous a través de
-Tor, para archivos de hasta 100 MiB. El código vale una hora.
+ninguna, a través de relays públicos de Nostr para archivos de hasta 100 MiB. El código vale una hora.
 
 --tor publica un servicio onion y muestra la dirección y la contraseña de un
 solo uso que necesita el receptor. El servicio responde hasta que un receptor
@@ -108,11 +103,6 @@ opciones:
                            de confirmación
   --code                   entrega al receptor un código y recibe el suyo
   --tor                    envía a través de un servicio onion de Tor
-  --anonymous              con --pin: lleva la negociación, y un archivo que
-                           no encuentre ruta directa, por Tor en lugar de por
-                           relays públicos de Nostr; con --code: solo el
-                           respaldo. Las opciones de Tor de abajo dicen cómo
-                           llegar a él
 ${TOR_OPTIONS_USAGE.es}
   -v, --verbose            muestra diagnósticos y las líneas de registro del
                            propio cliente de Tor
@@ -140,7 +130,6 @@ export async function send(argv: string[]): Promise<number> {
       pin: { type: 'boolean', default: false },
       code: { type: 'boolean', default: false },
       tor: { type: 'boolean', default: false },
-      anonymous: { type: 'boolean', default: false },
       verbose: { type: 'boolean', short: 'v', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -155,14 +144,6 @@ export async function send(argv: string[]): Promise<number> {
       t({
         en: 'Choose one mode: --pin, --code or --tor',
         es: 'Elige un modo: --pin, --code o --tor',
-      }),
-    );
-  }
-  if (values.anonymous && values.tor) {
-    throw new UsageError(
-      t({
-        en: '--anonymous goes with --pin or --code',
-        es: '--anonymous va con --pin o --code',
       }),
     );
   }
@@ -212,20 +193,14 @@ export async function send(argv: string[]): Promise<number> {
   if (values.pin) {
     return await sendByPin({
       content,
-      anonymous: values.anonymous,
-      torOptions,
       cacheDir: torOptions.cacheDir ?? defaultCacheDir(),
-      verbose: values.verbose,
       presenter,
     });
   }
   if (values.code) {
     return await sendByCode({
       content,
-      anonymous: values.anonymous,
-      torOptions,
       cacheDir: torOptions.cacheDir ?? defaultCacheDir(),
-      verbose: values.verbose,
       presenter,
     });
   }

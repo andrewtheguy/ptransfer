@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useT } from '@/i18n/locale-context';
-import { classifyPin, PIN_LENGTH } from '@/lib/crypto';
+import { isValidPin, PIN_LENGTH } from '@/lib/crypto';
 import { DEFAULT_TOR_BRIDGE, type TorBridge } from '@/lib/tor/bridge';
 import { TorBridgeChoice } from './tor-bridge-choice';
 
@@ -34,10 +34,7 @@ export function TorReceiveForm({
 
   const submit = useCallback(() => {
     const trimmed = password.trim();
-    // A Tor password is always a standard-length PIN: nothing about it selects
-    // a relay pool, so the longer anonymous-signaling form has no meaning here
-    // and is rejected as the typo it would be.
-    if (classifyPin(trimmed) !== 'standard') {
+    if (!isValidPin(trimmed)) {
       setError(
         trimmed.length === PIN_LENGTH
           ? t({

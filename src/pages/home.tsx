@@ -58,8 +58,8 @@ const STEPS = [
     icon: Send,
     title: { en: 'Transfer securely', es: 'Transfiere de forma segura' },
     description: {
-      en: 'Files stay end-to-end encrypted over direct WebRTC, a Code Exchange fallback, or a Tor onion circuit.',
-      es: 'Los archivos viajan cifrados de extremo a extremo, ya sea por WebRTC directo, por el respaldo de Intercambio por código o por un circuito onion de Tor.',
+      en: 'Files stay end-to-end encrypted over direct WebRTC, public Nostr relays, or a Tor onion circuit.',
+      es: 'Los archivos viajan cifrados de extremo a extremo, ya sea por WebRTC directo, por relays públicos de Nostr o por un circuito onion de Tor.',
     },
   },
 ] as const;
@@ -77,8 +77,8 @@ const FEATURES = [
     icon: Zap,
     title: { en: 'Direct P2P or Tor', es: 'P2P directo o Tor' },
     description: {
-      en: 'The WebRTC modes try a direct route first. Eligible Code Exchange files can fall back to Nostr or Tor; Tor Onion Service uses Tor from the start.',
-      es: 'Los modos WebRTC intentan primero una ruta directa. Los archivos que lo admiten en Intercambio por código pueden recurrir a Nostr o Tor como respaldo; el modo de servicio onion de Tor usa Tor desde el principio.',
+      en: 'Code and PIN Exchange try WebRTC first and can fall back to public Nostr relays. Choose Tor Onion Service to use Tor from the start.',
+      es: 'El intercambio por código y por PIN intenta usar WebRTC primero y puede recurrir a relays públicos de Nostr. Elige Servicio onion de Tor para usar Tor desde el principio.',
     },
   },
   {
