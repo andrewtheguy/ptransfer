@@ -4,8 +4,8 @@
 # refuses to go on if its tag already exists, so a release is a version bump
 # away. The tag itself is created when the draft is published at the end.
 #
-# `bun install` installs only the running machine's native packages — OpenTUI's
-# core and node-datachannel's addon — so each target builds on its own runner
+# `bun install` installs only the running machine's native package, OpenTUI's
+# core, so each target builds on its own runner
 # and the binary is smoke-tested where it was built, away from the checkout so
 # that no stray `node_modules` can stand in for something it failed to embed.
 
@@ -132,13 +132,13 @@ jobs:
               ;;
           esac
           "$binary" send --help > /dev/null
-          # The native addons load only when used, so --version passes without
-          # them. A Code Exchange code is printed once libdatachannel has made
-          # an offer; the run then fails on the answer stdin never brings.
+          # What is embedded loads only when used, so --version passes without
+          # it. A Code Exchange code is printed once the WebRTC wasm module has
+          # made an offer; the run then fails on the answer stdin never brings.
           code="$("$binary" send --code "$GITHUB_WORKSPACE/package.json" < /dev/null 2> send-code.err || true)"
           if [ -z "$code" ] || ! grep -q 'No code was given on standard input' send-code.err; then
             cat send-code.err
-            echo "::error::send --code printed no code: the WebRTC addon did not load"
+            echo "::error::send --code printed no code: the WebRTC module did not load"
             exit 1
           fi
 

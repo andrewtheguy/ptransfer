@@ -3,11 +3,11 @@ import type { ExchangeHost } from '@/lib/code-exchange/host';
 import type { FallbackReceipt } from '@/lib/code-exchange/receive';
 import { t } from '@/lib/i18n';
 import { createFileSink } from '../transfer/files';
-import { loadRtcPeerConnection } from '../webrtc';
+import { loadRtcPeerConnection } from '../webrtc/load';
 import { createRelayStore } from './relay-store';
 
 /**
- * The CLI as a Code Exchange host: node-datachannel's `RTCPeerConnection`,
+ * The CLI as a Code Exchange host: the `RTCPeerConnection` of `cli/webrtc/`,
  * the relay cache wherever `relay-store.ts` puts it — a file under the cache
  * directory, unless `PTRANSFER_RELAY_CACHE` says otherwise — and a received
  * file written to a part file beside its destination that takes the

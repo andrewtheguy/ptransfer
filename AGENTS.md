@@ -80,8 +80,8 @@
   direct, a folder, and the Nostr relay fallback.
   `bun run test:live:code:cli-web` runs it between the CLI and a
   headless Chromium tab, both ways (`UI_LANG=es` runs both ends in Spanish);
-  run them after changing `cli/code/`, `src/lib/code-exchange/`,
-  `src/lib/webrtc.ts`, or the relay fallback.
+  run them after changing `cli/code/`, `cli/webrtc/`,
+  `src/lib/code-exchange/`, `src/lib/webrtc.ts`, or the relay fallback.
 - `bun run test:live:pin:cli` runs PIN Exchange between two CLI processes over
   the same scenarios, carrying the PIN and the confirmation code between them;
   run it after changing `cli/pin/` or `src/lib/pin-exchange/`. A change there
@@ -109,8 +109,8 @@
 
 Point the `@andrewtheguy/webtor-wasm` dependency at a local `webtor-rs` build
 with `bun run webtor:local`, and back at the release with
-`bun run webtor:released` before releasing; a `file:` dependency must never be
-committed.
+`bun run webtor:released` before releasing. A `file:` dependency may be
+committed while the work is in progress; it must never be released.
 
 ## Code
 

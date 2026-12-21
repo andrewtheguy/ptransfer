@@ -43,8 +43,7 @@ export interface CustomBridge {
  * Everything one bridge choice takes. A custom bridge exists only for
  * `websocket`, since `webrtc` reaches the public bridge through whichever
  * volunteer proxy the broker picks. `webrtc` always names the
- * `RTCPeerConnection` it runs on: the tab's own, or the CLI's
- * node-datachannel.
+ * `RTCPeerConnection` it runs on: the tab's own, or the CLI's.
  */
 export type BridgeSetup =
   | { bridge: 'websocket'; custom?: CustomBridge }

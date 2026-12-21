@@ -10,7 +10,7 @@ export type WebRTCSignal =
 /**
  * The `RTCPeerConnection` implementation a connection is built on. Taken from
  * the host rather than the global scope, which only a browser has: the tab
- * passes its own, the CLI passes node-datachannel's W3C polyfill.
+ * passes its own, the CLI passes the one in `cli/webrtc/`.
  */
 export type PeerConnectionClass = new (
   configuration: RTCConfiguration,
@@ -54,10 +54,7 @@ export class WebRTCConnection {
 
     this.pc.onicecandidate = (event) => {
       if (event.candidate) {
-        // The candidate attribute without its `a=` line prefix, which is how
-        // a browser spells it and what a code carries. libdatachannel, under
-        // the CLI, keeps the prefix; a browser handed one may refuse it.
-        const candidate = event.candidate.candidate.replace(/^a=/, '');
+        const candidate = event.candidate.candidate;
         console.log('Generated ICE candidate:', candidate);
         this.onSignal({
           type: 'candidate',

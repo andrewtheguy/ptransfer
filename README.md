@@ -118,8 +118,8 @@ bun run cli send --pin ./report.pdf
 bun run cli receive --pin
 ```
 
-The file goes over a direct WebRTC connection (node-datachannel's, under
-Bun). If no direct connection opens and the offer names public Nostr relays,
+The file goes over a direct WebRTC connection (str0m's, compiled to
+WebAssembly, under Bun). If no direct connection opens and the offer names public Nostr relays,
 files up to 100 MiB can travel through those relays. Codes are pasted at a
 prompt — whitespace and line wrapping are ignored — or piped in; either one is
 taken as soon as it is whole, so a script can drive both ends. The sender only

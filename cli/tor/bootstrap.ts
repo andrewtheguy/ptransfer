@@ -11,7 +11,7 @@ import {
 } from '@/lib/tor/bridge';
 import type { DirectoryDescription, WebtorClient } from '@/lib/tor/webtor-api';
 import { UsageError } from '../usage';
-import { loadRtcPeerConnection } from '../webrtc';
+import { loadRtcPeerConnection } from '../webrtc/load';
 import { fetchDirectorySeed } from './directory-fetch';
 import { openDirectoryStore } from './directory-store';
 import { loadWebtor } from './webtor';

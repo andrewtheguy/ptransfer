@@ -61,9 +61,8 @@ behind a portability layer:
   Windows Terminal is not the default, is checked by hand only, and was found
   to work, copying included.
 - **Release targets**: `bun-linux-x64`, `bun-linux-arm64`,
-  `bun-darwin-arm64` and `bun-windows-x64` — platforms Bun, OpenTUI and
-  node-datachannel all ship prebuilt. Intel macOS and Windows arm64 are not
-  built.
+  `bun-darwin-arm64` and `bun-windows-x64` — platforms Bun and OpenTUI both
+  ship prebuilt. Intel macOS and Windows arm64 are not built.
 
 1. **Project restructure and `tor-test`** (done): the `cli/` directory, a
    Bun-hosted loader for the same webtor-wasm Tor client, a directory
@@ -81,11 +80,12 @@ behind a portability layer:
      <folder>` saves into an existing folder instead of the current
      directory.
    - **2c** (done): `--bridge websocket|webrtc` on every Tor command, the
-     bridge choices the tab offers. The `webrtc` bridge runs on
-     node-datachannel's `RTCPeerConnection`, handed to the Tor client as its
+     bridge choices the tab offers. The `webrtc` bridge runs on the CLI's
+     `RTCPeerConnection` (`cli/webrtc/`), handed to the Tor client as its
      `rtcPeerConnection` option and loaded only when that bridge is chosen.
 3. **Code Exchange and PIN Exchange** over a WebRTC data channel supplied by
-   node-datachannel, with the Nostr file relay as the fallback.
+   str0m compiled to WebAssembly (`@andrewtheguy/str0m-wasm`), behind the
+   W3C interface in `cli/webrtc/`, with the Nostr file relay as the fallback.
    - **3a** (done): `send --code <path>...` prints the offer as text and reads
      the response from standard input; `receive --code` reads the offer and
      prints the response, and `--simulate-no-direct` stands in for the tab's
@@ -154,18 +154,21 @@ behind a portability layer:
      `testRender` — `bun run test:tui`, over `*.tui.test.tsx`, which the
      vitest run excludes — and the vitest-tested modules stay free of it.
    - The build is a `Bun.build` script, one run per target, that defines
-     `process.env.OPENTUI_LIBC` as `glibc` for the Linux targets and carries
-     the node-datachannel plugin described below; the Tor client's wasm is
-     imported `with { type: 'file' }`, which the bundler embeds on its own.
-     The script refuses a target whose OpenTUI core and node-datachannel
-     addon are not installed, since `bun install` only installs the host's,
-     which is why the release builds each target on its own machine.
+     `process.env.OPENTUI_LIBC` as `glibc` for the Linux targets; the Tor
+     client's wasm and the WebRTC stack's are imported `with { type: 'file'
+     }`, which the bundler embeds on its own. The script refuses a target
+     whose OpenTUI core is not installed, since `bun install` only installs
+     the host's, which is why the release builds each target on its own
+     machine.
 5. **Windows.** Windows support was held back while the base setup settled.
-   Checked against the CLI of phase 4 on a Windows x64 VM with Bun 1.4: Bun,
-   OpenTUI's `@opentui/core-win32-x64` and node-datachannel's
-   `win32-x64-msvc` addon all install and run; a `bun-windows-x64` binary
-   compiles and runs away from the checkout; `tor-test` and the direct,
-   folder and relay Code Exchange live scenarios pass. What did not work was
+   Checked against the CLI of phase 4 on a Windows x64 VM with Bun 1.4: Bun
+   and OpenTUI's `@opentui/core-win32-x64` install and run; a
+   `bun-windows-x64` binary compiles and runs away from the checkout;
+   `tor-test` and the direct, folder and relay Code Exchange live scenarios
+   pass. That was with the native WebRTC addon the CLI had then; with the
+   WebAssembly stack in its place the live scenarios have not been run on
+   Windows again, and the release's smoke test, which makes a Code Exchange
+   offer, is the only check there. What did not work was
    in the CLI's own Unix assumptions, several of them failing silently:
    - **5a** (done): correctness.
      - The relay cache's lock loaded `libc.so.6` and failed, which the relay
@@ -222,8 +225,9 @@ behind a portability layer:
        back to the ssh client's terminal rather than a Windows clipboard: in
        Windows Terminal, the built executable's copy key put a PIN on the
        clipboard that pasted into Notepad unchanged. That run also found the
-       executable missing node-datachannel's addon, which the smoke tests
-       now catch. The released v0.0.12 was then run by hand in the older
+       executable missing what WebRTC needed and loaded only on use, which
+       is why the smoke tests make a Code Exchange offer. The released
+       v0.0.12 was then run by hand in the older
        console host (`conhost.exe powershell`): it draws, takes keys and
        Ctrl-C, and its copy key reaches the clipboard there too.
    - **5c** (done, released in v0.0.12): shipping.
@@ -260,17 +264,13 @@ phase 1 was built, the last two after phase 2a:
   cached on disk, in about 12–15 s. Performance is not a goal, which is why
   Snowflake over websocket is acceptable and a native Arti stack is not on the
   table.
-- `node-datachannel/polyfill` gives a working `RTCPeerConnection` under Bun,
-  so PIN Exchange and Code Exchange have a transport for phase 3.
+- str0m, the Sans-IO WebRTC stack, compiles to WebAssembly and runs under Bun
+  with this CLI's UDP sockets and timer around it, so PIN Exchange and Code
+  Exchange have a transport with no native addon. Between two CLIs on one
+  machine it moves about 20 MiB/s.
 - OpenTUI 0.5 with `@opentui/react` renders under Bun 1.4, and a
   `bun build --compile` binary embeds its native core: the binary drew the
   same frame with no `node_modules` anywhere near it.
-- node-datachannel 0.33 embeds too, with help. It chooses its addon package by
-  a name computed at run time, which the bundler cannot follow, so a compiled
-  binary fails with "Cannot load native addon". A build plugin that replaces
-  that lookup with a static import of the target's `node_datachannel.node`
-  gets it embedded, and the binary then opened a data channel over loopback
-  with no `node_modules` present.
 
 Open items, in no particular order:
 
@@ -280,9 +280,13 @@ Open items, in no particular order:
 - The fetcher reads from the directory authorities directly. Public directory
   mirrors (fallback directories) should be preferred, with the authorities as
   the last resort, so a fleet of CLIs does not load the nine authorities.
-- The node-datachannel build plugin rewrites the package's own loader, so it
-  breaks when a release changes that loader. A static per-target entry point
-  in node-datachannel itself would make the plugin unnecessary.
+- The WebRTC stack runs on the thread that reads its sockets, and its first
+  half second is slow, before the runtime has compiled its hot paths. Where
+  the system will not grant a receive buffer past a few hundred kilobytes — a
+  stock Linux, whose `net.core.rmem_max` is 212992 — a fast sender on the
+  same machine or network can still overflow it in that half second, and
+  SCTP then stalls for a second before it carries on. Raising
+  `net.core.rmem_max` to 2 MiB or more removes it.
 
 ## Backlog (Future Considerations)
 

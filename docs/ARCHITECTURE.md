@@ -17,16 +17,20 @@ beside this one specify what that code does:
 [NOSTR_FILE_RELAY.md](NOSTR_FILE_RELAY.md). Everything
 else in this document describes browser-app behavior.
 
-The CLI's platform seam is small: a WebRTC peer connection (node-datachannel,
-which the Tor client's Snowflake `webrtc` bridge runs on too), file and cache
+The CLI's platform seam is small: a WebRTC peer connection (str0m compiled to
+WebAssembly, behind the W3C interface in `cli/webrtc/`, which the Tor
+client's Snowflake `webrtc` bridge runs on too), file and cache
 storage in place of OPFS and IndexedDB, and a Tor directory download over
 plain HTTP that a page cannot make. For Code Exchange that seam is one
 object, the `ExchangeHost` of `src/lib/code-exchange/host.ts` — the peer
 connection class, the relay cache, and where a received file is written —
 which the tab fills in `browser-host.ts` and the CLI in `cli/code/host.ts`.
-`cli/webrtc.ts` raises libdatachannel's SCTP send and receive buffers to
-8 MiB: its defaults allow about a megabyte in flight per round trip, which held
-a CLI connection under 10 MiB/s at a 50 ms round trip.
+The WebRTC module does no I/O, so `cli/webrtc/peer-connection.ts` owns the
+UDP sockets, gathers the candidates and runs the one timer the module asks
+for. The module shares a thread with everything else, so the sockets ask the
+system for a larger receive buffer and received datagrams are worked through
+a millisecond at a time: a socket buffer that overflows while the thread is
+busy costs SCTP a second-long retransmission timeout.
 It runs the same webtor-wasm Tor client under Bun, on Linux, macOS and
 Windows (phase 5 of the [roadmap](ROADMAP.md)). On Windows its terminal UI
 is tested in Windows Terminal, or anything drawing through a pseudo console

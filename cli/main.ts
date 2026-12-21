@@ -116,16 +116,29 @@ async function main(args: string[]): Promise<number> {
 // `--lang` names another — which `main` reads first of all.
 setLocale(detectLocale(process.env, systemLocale()));
 
+/**
+ * End the process once what was handed to the sockets has left. A peer
+ * connection closed on the way out gives its last datagrams, the ones that
+ * tell the peer this side hung up, to sockets that send on the next tick,
+ * and `process.exit` waits for nothing.
+ */
+async function leave(status: number): Promise<never> {
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+  process.exit(status);
+}
+
 try {
-  process.exit(await main(process.argv.slice(2)));
+  await leave(await main(process.argv.slice(2)));
 } catch (error: unknown) {
-  if (error instanceof InterruptedError) process.exit(INTERRUPTED_STATUS);
+  if (error instanceof InterruptedError) await leave(INTERRUPTED_STATUS);
   if (error instanceof UsageError) {
     process.stderr.write(`${error.message}\n`);
-    process.exit(2);
+    await leave(2);
   }
   process.stderr.write(
     `${error instanceof Error ? error.message : String(error)}\n`,
   );
-  process.exit(1);
+  await leave(1);
 }

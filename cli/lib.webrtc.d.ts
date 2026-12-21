@@ -5,9 +5,9 @@
  * Interfaces only, and deliberately so: there is no `declare var` here, so no
  * `RTCPeerConnection` global exists for the type checker either, just as none
  * exists in Bun. Shared code takes the implementation from its host — the
- * `PeerConnectionClass` in `src/lib/webrtc.ts` — and the CLI hands it
- * node-datachannel's W3C polyfill (`cli/webrtc.ts`). The members are the ones
- * that code uses, with the shapes `lib.dom` gives them.
+ * `PeerConnectionClass` in `src/lib/webrtc.ts` — and the CLI hands it the one
+ * in `cli/webrtc/`, which implements these interfaces. The members are the
+ * ones that code uses, with the shapes `lib.dom` gives them.
  */
 
 type RTCSdpType = 'answer' | 'offer' | 'pranswer' | 'rollback';

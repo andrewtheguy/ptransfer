@@ -4,7 +4,7 @@
  * published release.
  *
  * `@andrewtheguy/webtor-wasm` is normally installed from a release tarball
- * (see package.json), which is the only form that may be committed: a
+ * (see package.json), which is the only form that may be released: a
  * `file:` dependency builds on nobody's machine but this one. Testing an
  * unreleased change to webtor-rs means pointing at its `pkg/` directory for a
  * while, and this switches between the two without hand-editing package.json
