@@ -1,0 +1,30 @@
+[package]
+name = "str0m-rtc"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# A WASI reactor: Bun instantiates it once and calls its exports.
+[lib]
+crate-type = ["cdylib"]
+
+# Forks under github.com/andrewtheguy, each the published release plus the
+# commits on its `ptransfer` branch, pinned by commit:
+# - str0m 0.19.0: SCTP buffers of 8 MiB and 256 KiB messages
+# - dimpl 0.6.2: certificates signed with ring, so no aws-lc C code; on
+#   wasm32, ChaCha20-Poly1305 offered before software AES-GCM
+# - sctp-proto 0.9.1: acked and received TSNs kept as runs, so no window-wide
+#   walks per packet or per SACK; cheap TSN hashing
+[dependencies]
+str0m = { git = "https://github.com/andrewtheguy/str0m", rev = "0a32dc4f35a24db7e458989403e078bfbc888a7e", default-features = false, features = ["rust-crypto"] }
+
+[patch.crates-io]
+dimpl = { git = "https://github.com/andrewtheguy/dimpl", rev = "2b0d3e9065b995c5b5a134297e8231a69866f58b" }
+sctp-proto = { git = "https://github.com/andrewtheguy/sctp-proto", rev = "60992619cac54a0384c14c810a961ebe9b5891ad" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
