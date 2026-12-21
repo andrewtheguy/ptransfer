@@ -1,12 +1,12 @@
 import {
-  type RxingReaderOptions,
+  type ReadOptions,
   readQrCodesFromImageData,
 } from '@/lib/wasm/rxingWasm';
 
 interface ScanMessage {
   type: 'scan';
   imageData: ImageData;
-  options?: RxingReaderOptions;
+  options?: ReadOptions;
 }
 
 interface ScanResult {
@@ -21,11 +21,11 @@ self.onmessage = async (e: MessageEvent<ScanMessage>) => {
   try {
     const { imageData, options } = e.data;
 
-    const readerOptions: RxingReaderOptions = {
-      tryHarder: true,
-      tryInvert: true,
+    const readerOptions: ReadOptions = {
+      try_harder: true,
+      try_invert: true,
       binarizer: 'hybrid',
-      binarizerFallback: true,
+      binarizer_fallback: true,
       ...options,
     };
 

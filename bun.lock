@@ -6,7 +6,7 @@
       "name": "ptransfer",
       "dependencies": {
         "@andrewtheguy/fast-qr-wasm": "https://github.com/andrewtheguy/fast_qr/releases/download/v0.0.5/andrewtheguy-fast-qr-wasm-0.0.5.tgz",
-        "@andrewtheguy/rxing-wasm": "https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.12/andrewtheguy-rxing-wasm-0.0.12.tgz",
+        "@andrewtheguy/rxing-wasm": "https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.15/andrewtheguy-rxing-wasm-0.0.15.tgz",
         "@andrewtheguy/webtor-wasm": "https://github.com/andrewtheguy/webtor-rs/releases/download/v0.0.1-alpha.27/andrewtheguy-webtor-wasm-0.0.1-alpha.27.tgz",
         "@noble/curves": "^2.0.1",
         "@noble/hashes": "^2.0.1",
@@ -51,7 +51,7 @@
   "packages": {
     "@andrewtheguy/fast-qr-wasm": ["@andrewtheguy/fast-qr-wasm@https://github.com/andrewtheguy/fast_qr/releases/download/v0.0.5/andrewtheguy-fast-qr-wasm-0.0.5.tgz", {}, "sha512-JLSccfgTmYJYvezsedIh2fqPXouX2kby4BZhm7dy7YCeR4Kv57parK9yD6LkpV6GMqnSmaZpDQCb0Oydwm6fHg=="],
 
-    "@andrewtheguy/rxing-wasm": ["@andrewtheguy/rxing-wasm@https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.12/andrewtheguy-rxing-wasm-0.0.12.tgz", {}, "sha512-J0JV1NixyxPkOuXeMSidfP0lhc/PBDb2y/qsHDiD6eAkr9sjIW3zz8b9u3pMZhuADV9/mc6DmbNrkG0jXTcPZQ=="],
+    "@andrewtheguy/rxing-wasm": ["@andrewtheguy/rxing-wasm@https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.15/andrewtheguy-rxing-wasm-0.0.15.tgz", {}, "sha512-vYHhfxvZBcepcSf53EiwhzBCA72cor23oNodbwfGCBlJt5X0o+YuTSHgef7Y4LOh+/Ktckf/qE+D7g/aHuQzIQ=="],
 
     "@andrewtheguy/webtor-wasm": ["@andrewtheguy/webtor-wasm@https://github.com/andrewtheguy/webtor-rs/releases/download/v0.0.1-alpha.27/andrewtheguy-webtor-wasm-0.0.1-alpha.27.tgz", {}, "sha512-nEMnNvZl+pCJ/Gw6kEsnCjkX5eJPKSPj6dBJf0IJTqqHmruNQ/GObWl7XIrcx8YYfe+opC1f4/e7qRyqGvQMHw=="],
 
