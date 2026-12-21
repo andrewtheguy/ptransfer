@@ -315,6 +315,17 @@ pub extern "C" fn peer_accept_offer(p: u32, len: u32) -> i32 {
             Err(e) => return set_err(s, e),
         };
         peer.has_sctp |= has_sctp;
+        if peer.has_sctp {
+            // Channels made before the offer came: an answerer makes no offer
+            // to carry them, so open them the way a later one is.
+            for (h, label) in std::mem::take(&mut peer.queued) {
+                let id = peer.rtc.direct_api().create_data_channel(ChannelConfig {
+                    label,
+                    ..Default::default()
+                });
+                peer.channels.insert(h, id);
+            }
+        }
         set_out(s, answer.to_sdp_string().as_bytes());
         0
     })
