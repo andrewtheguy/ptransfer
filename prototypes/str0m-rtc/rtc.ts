@@ -611,6 +611,10 @@ export class Str0mPeerConnection extends Target {
             ex.peer_tick(this.peer);
             continue;
           }
+          // str0m's buffer is shared by every channel, so room another
+          // channel's acks made may be the room a queued one waits for; its
+          // own low event never comes if it has nothing in flight.
+          for (const channel of this.channels.values()) channel.flush();
           if (this.timer) clearTimeout(this.timer);
           this.timer = setTimeout(() => {
             this.timer = null;
