@@ -10,13 +10,14 @@ crate-type = ["cdylib"]
 
 # Forks under github.com/andrewtheguy, each the published release plus the
 # commits on its `ptransfer` branch, pinned by commit:
-# - str0m 0.19.0: SCTP buffers of 8 MiB and 256 KiB messages
+# - str0m 0.19.0: SCTP buffers of 8 MiB and 256 KiB messages, output polled
+#   in a loop rather than by recursion, a closed channel resets its stream
 # - dimpl 0.6.2: certificates signed with ring, so no aws-lc C code; on
 #   wasm32, ChaCha20-Poly1305 offered before software AES-GCM
 # - sctp-proto 0.9.1: acked and received TSNs kept as runs, so no window-wide
 #   walks per packet or per SACK; cheap TSN hashing
 [dependencies]
-str0m = { git = "https://github.com/andrewtheguy/str0m", rev = "0a32dc4f35a24db7e458989403e078bfbc888a7e", default-features = false, features = ["rust-crypto"] }
+str0m = { git = "https://github.com/andrewtheguy/str0m", rev = "1518507ecb00ee12f561ebaead6c3f8b2ab2102b", default-features = false, features = ["rust-crypto"] }
 
 [patch.crates-io]
 dimpl = { git = "https://github.com/andrewtheguy/dimpl", rev = "2b0d3e9065b995c5b5a134297e8231a69866f58b" }

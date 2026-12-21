@@ -255,10 +255,11 @@ export class Str0mDataChannel extends Target {
   private queuedBytes = 0;
   /**
    * What was still unsent — in str0m's buffer or queued here — when the
-   * channel closed. `bufferedAmount` keeps it after a close, as a browser's
-   * does, and data-channel.ts's flush() relies on that to tell bytes that
-   * left from bytes the close dropped. A close the remote starts reads 0:
-   * str0m reports no buffer for a stream it has reset.
+   * channel started closing. `bufferedAmount` keeps it from then on, as a
+   * browser's does past a close, and data-channel.ts's flush() relies on
+   * that to tell bytes that left from bytes the close dropped. It is read
+   * before str0m is told, since str0m drops a closing stream's buffer. A
+   * close the remote starts reads 0: str0m has reset the stream by then.
    */
   private unsentAtClose = 0;
 
@@ -280,7 +281,9 @@ export class Str0mDataChannel extends Target {
   }
 
   get bufferedAmount(): number {
-    if (this.readyState === 'closed') return this.unsentAtClose;
+    if (this.readyState === 'closing' || this.readyState === 'closed') {
+      return this.unsentAtClose;
+    }
     return this.pc.mod.ex.channel_buffered(this.pc.peer, this.handle) + this.queuedBytes;
   }
 
@@ -337,6 +340,7 @@ export class Str0mDataChannel extends Target {
 
   close(): void {
     if (this.readyState === 'closed' || this.readyState === 'closing') return;
+    this.unsentAtClose = this.bufferedAmount;
     this.readyState = 'closing';
     this.pc.mod.ex.channel_close(this.pc.peer, this.handle);
     this.pc.schedulePump();
@@ -362,9 +366,9 @@ export class Str0mDataChannel extends Target {
   /** @internal */
   closed() {
     if (this.readyState === 'closed') return;
-    // Read while the peer is still allocated: shutdown closes its channels
-    // before it frees the peer.
-    this.unsentAtClose = this.bufferedAmount;
+    // Unless close() took it already. Read while the peer is still
+    // allocated: shutdown closes its channels before it frees the peer.
+    if (this.readyState !== 'closing') this.unsentAtClose = this.bufferedAmount;
     this.readyState = 'closed';
     this.queue = [];
     this.queuedBytes = 0;
@@ -832,6 +836,11 @@ export class Str0mPeerConnection extends Target {
       this.setConnection('closed');
       return;
     }
+    // disconnect() leaves str0m inert, with no more output, so close the
+    // channels first and pump: their stream resets go out (the sends are
+    // synchronous) and the remote sees its channels close at once.
+    for (const channel of this.channels.values()) channel.close();
+    this.pump();
     this.closing = true;
     this.mod.ex.peer_close(this.peer);
     this.pump();
