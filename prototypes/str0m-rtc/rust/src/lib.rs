@@ -27,6 +27,9 @@ struct Peer {
     pending: Option<SdpPendingOffer>,
     /// Labels of channels to be negotiated in the next offer.
     queued: Vec<(u32, String)>,
+    /// Whether an offer made or accepted has negotiated SCTP. From then on a
+    /// new channel needs no offer: str0m opens it once SCTP is up.
+    has_sctp: bool,
     /// Host channel handle → str0m's id, once it has one.
     channels: HashMap<u32, ChannelId>,
     next_handle: u32,
@@ -167,6 +170,7 @@ pub extern "C" fn peer_new() -> i32 {
             rtc,
             pending: None,
             queued: Vec::new(),
+            has_sctp: false,
             channels: HashMap::new(),
             next_handle: 0,
         };
@@ -216,7 +220,10 @@ pub extern "C" fn peer_add_local_candidate(p: u32, kind: u32, addr: u32, base: u
             Ok(c) => c,
             Err(e) => return set_err(s, e),
         };
-        let added = peer!(s, p).rtc.add_local_candidate(c).map(|c| c.to_sdp_string());
+        let added = peer!(s, p)
+            .rtc
+            .add_local_candidate(c)
+            .map(|c| c.to_sdp_string());
         match added {
             Some(text) => {
                 set_out(s, text.as_bytes());
@@ -257,7 +264,7 @@ pub extern "C" fn peer_create_channel(p: u32, len: u32) -> i32 {
         let peer = peer!(s, p);
         let h = peer.next_handle;
         peer.next_handle += 1;
-        if peer.rtc.is_connected() {
+        if peer.has_sctp {
             let id = peer.rtc.direct_api().create_data_channel(ChannelConfig {
                 label,
                 ..Default::default()
@@ -286,6 +293,7 @@ pub extern "C" fn peer_create_offer(p: u32) -> i32 {
         peer.channels.extend(ids);
         peer.pending = Some(pending);
         let sdp = offer.to_sdp_string();
+        peer.has_sctp |= sdp.contains("m=application");
         set_out(s, sdp.as_bytes());
         0
     })
@@ -300,10 +308,13 @@ pub extern "C" fn peer_accept_offer(p: u32, len: u32) -> i32 {
             Ok(Err(e)) => return set_err(s, e),
             Err(c) => return c,
         };
-        let answer = match peer!(s, p).rtc.sdp_api().accept_offer(offer) {
+        let has_sctp = offer.to_sdp_string().contains("m=application");
+        let peer = peer!(s, p);
+        let answer = match peer.rtc.sdp_api().accept_offer(offer) {
             Ok(a) => a,
             Err(e) => return set_err(s, e),
         };
+        peer.has_sctp |= has_sctp;
         set_out(s, answer.to_sdp_string().as_bytes());
         0
     })
@@ -339,7 +350,9 @@ pub extern "C" fn peer_receive(p: u32, src: u32, dst: u32, len: u32) -> i32 {
         ) else {
             return -3;
         };
-        let State { peers, input, out, .. } = s;
+        let State {
+            peers, input, out, ..
+        } = s;
         let Some(peer) = peers.get_mut(p as usize).and_then(|p| p.as_mut()) else {
             return -3;
         };
@@ -364,10 +377,12 @@ pub extern "C" fn peer_receive(p: u32, src: u32, dst: u32, len: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn peer_tick(p: u32) -> i32 {
-    with(|s| match peer!(s, p).rtc.handle_input(Input::Timeout(Instant::now())) {
-        Ok(()) => 0,
-        Err(e) => set_err(s, e),
-    })
+    with(
+        |s| match peer!(s, p).rtc.handle_input(Input::Timeout(Instant::now())) {
+            Ok(()) => 0,
+            Err(e) => set_err(s, e),
+        },
+    )
 }
 
 const K_TIMEOUT: i32 = 1;
@@ -435,7 +450,9 @@ pub extern "C" fn peer_poll(p: u32) -> i32 {
                     return K_OPEN;
                 }
                 Event::ChannelData(d) => {
-                    let Some(h) = peer.handle_of(d.id) else { continue };
+                    let Some(h) = peer.handle_of(d.id) else {
+                        continue;
+                    };
                     s.out_a = h;
                     s.out_b = d.binary as u32;
                     // Swap rather than copy: the data is already a Vec.
@@ -443,13 +460,17 @@ pub extern "C" fn peer_poll(p: u32) -> i32 {
                     return K_DATA;
                 }
                 Event::ChannelClose(id) => {
-                    let Some(h) = peer.handle_of(id) else { continue };
+                    let Some(h) = peer.handle_of(id) else {
+                        continue;
+                    };
                     peer.channels.remove(&h);
                     s.out_a = h;
                     return K_CLOSE;
                 }
                 Event::ChannelBufferedAmountLow(id) => {
-                    let Some(h) = peer.handle_of(id) else { continue };
+                    let Some(h) = peer.handle_of(id) else {
+                        continue;
+                    };
                     s.out_a = h;
                     return K_LOW;
                 }
@@ -468,12 +489,18 @@ fn channel_id(peer: &Peer, h: u32) -> Option<ChannelId> {
 #[no_mangle]
 pub extern "C" fn channel_send(p: u32, h: u32, binary: u32, len: u32) -> i32 {
     with(|s| {
-        let State { peers, input, out, .. } = s;
+        let State {
+            peers, input, out, ..
+        } = s;
         let Some(peer) = peers.get_mut(p as usize).and_then(|p| p.as_mut()) else {
             return -3;
         };
-        let Some(id) = channel_id(peer, h) else { return -3 };
-        let Some(mut ch) = peer.rtc.channel(id) else { return -3 };
+        let Some(id) = channel_id(peer, h) else {
+            return -3;
+        };
+        let Some(mut ch) = peer.rtc.channel(id) else {
+            return -3;
+        };
         match ch.write(binary != 0, &input[..len as usize]) {
             Ok(true) => 1,
             Ok(false) => 0,
@@ -492,7 +519,9 @@ pub extern "C" fn channel_buffered(p: u32, h: u32) -> f64 {
         let Some(peer) = s.peers.get_mut(p as usize).and_then(|p| p.as_mut()) else {
             return 0.0;
         };
-        let Some(id) = channel_id(peer, h) else { return 0.0 };
+        let Some(id) = channel_id(peer, h) else {
+            return 0.0;
+        };
         peer.rtc
             .channel(id)
             .map(|mut c| c.buffered_amount() as f64)
@@ -504,7 +533,9 @@ pub extern "C" fn channel_buffered(p: u32, h: u32) -> f64 {
 pub extern "C" fn channel_set_low(p: u32, h: u32, threshold: f64) -> i32 {
     with(|s| {
         let peer = peer!(s, p);
-        let Some(id) = channel_id(peer, h) else { return -3 };
+        let Some(id) = channel_id(peer, h) else {
+            return -3;
+        };
         if let Some(mut c) = peer.rtc.channel(id) {
             c.set_buffered_amount_low_threshold(threshold as usize);
         }
@@ -516,7 +547,9 @@ pub extern "C" fn channel_set_low(p: u32, h: u32, threshold: f64) -> i32 {
 pub extern "C" fn channel_close(p: u32, h: u32) -> i32 {
     with(|s| {
         let peer = peer!(s, p);
-        let Some(id) = channel_id(peer, h) else { return -3 };
+        let Some(id) = channel_id(peer, h) else {
+            return -3;
+        };
         peer.rtc.direct_api().close_data_channel(id);
         0
     })
