@@ -36,8 +36,9 @@ import {
  * and what it has sent and the peer has not acknowledged. It has to be at
  * least what a long path holds in flight, which the peer's receive window
  * bounds — a megabyte from this stack, several from a browser — and 8 MiB
- * leaves room past either. A channel's `bufferedAmount` counts only what
- * waits beyond it.
+ * leaves room past either. A channel's `bufferedAmount` counts what SCTP
+ * holds as well as what waits beyond it, so a sender that paces itself by
+ * that count seldom fills this.
  */
 const SEND_BUFFER_BYTES = 8 * 1024 * 1024;
 
@@ -63,6 +64,15 @@ const STUN_STRAGGLER_MS = 250;
  * called failed, which is what a browser allows.
  */
 const DISCONNECTED_FAILS_MS = 30_000;
+
+/**
+ * How long a connection that has never been up may have no pair left to try
+ * before it is called failed. str0m says there is none the moment the
+ * candidates it has pair with nothing, which is also how things stand between
+ * two candidates arriving — an IPv6 one, to a side with IPv4 alone, and then
+ * the IPv4 one — and while this side's sockets are still being bound.
+ */
+const UNCONNECTED_FAILS_MS = 1000;
 
 /**
  * Datagrams a socket may have waiting for room in the system's send buffer;
@@ -716,9 +726,12 @@ export function peerConnectionClass(Core: CoreClass): PeerConnectionClass {
       if (state === 'new') return;
       if (state === 'disconnected') {
         if (!this.#everConnected) {
-          // Every pair has been tried and none answered.
-          this.#setIceConnectionState('failed');
-          this.#setConnectionState('failed');
+          // Every pair has been tried and none answered, unless a candidate
+          // still to come makes another.
+          this.#failTimer = setTimeout(() => {
+            this.#setIceConnectionState('failed');
+            this.#setConnectionState('failed');
+          }, UNCONNECTED_FAILS_MS);
           return;
         }
         this.#setIceConnectionState('disconnected');
@@ -905,11 +918,15 @@ export function peerConnectionClass(Core: CoreClass): PeerConnectionClass {
       if (!this.#core) return;
       for (const [number, socket] of this.#sockets.entries()) {
         if (!bound.includes(socket)) continue;
-        this.#emitCandidate(
-          this.#call((core) =>
-            core.addSocket(number, socketAddress(socket.local, socket.port)),
-          ),
-        );
+        try {
+          this.#emitCandidate(
+            this.#call((core) =>
+              core.addSocket(number, socketAddress(socket.local, socket.port)),
+            ),
+          );
+        } catch {
+          // An address the module will not offer. The others still are.
+        }
       }
 
       // IPv6 needs no reflexive candidate: its host address is the one the
@@ -924,39 +941,42 @@ export function peerConnectionClass(Core: CoreClass): PeerConnectionClass {
       this.#stunTimers.push(
         setTimeout(() => this.#gathered(), STUN_TIMEOUT_MS),
       );
-      const resolved = await Promise.all(
+      // Each server is asked as soon as its own name resolves, so one that
+      // is slow to resolve holds up none of the others.
+      await Promise.all(
         this.#servers.map(async (server) => {
+          let address: string;
           try {
-            const { address } = await lookup(server.host, { family: 4 });
-            return { address, port: server.port };
+            ({ address } = await lookup(server.host, { family: 4 }));
           } catch {
-            return null;
+            return;
+          }
+          if (!this.#core || this.#iceGatheringState !== 'gathering') return;
+          for (const [number, socket] of this.#sockets.entries()) {
+            if (socket.local.family !== 'IPv4') continue;
+            const id = crypto.getRandomValues(
+              new Uint8Array(TRANSACTION_ID_LENGTH),
+            );
+            const request = bindingRequest(id);
+            this.#stunPending.set(transactionKey(id), number);
+            const send = () => {
+              if (
+                !socket.reflexive &&
+                this.#iceGatheringState === 'gathering'
+              ) {
+                // With no route from this address the send fails, and the
+                // socket gets no reflexive candidate.
+                socket.udp.send(request, server.port, address);
+              }
+            };
+            send();
+            for (const delay of STUN_RESEND_MS) {
+              this.#stunTimers.push(setTimeout(send, delay));
+            }
           }
         }),
       );
-      if (!this.#core || this.#iceGatheringState !== 'gathering') return;
-      for (const [number, socket] of this.#sockets.entries()) {
-        if (socket.local.family !== 'IPv4') continue;
-        for (const server of resolved) {
-          if (!server) continue;
-          const id = crypto.getRandomValues(
-            new Uint8Array(TRANSACTION_ID_LENGTH),
-          );
-          const request = bindingRequest(id);
-          this.#stunPending.set(transactionKey(id), number);
-          const send = () => {
-            if (!socket.reflexive && this.#iceGatheringState === 'gathering') {
-              // With no route from this address the send fails, and the
-              // socket gets no reflexive candidate.
-              socket.udp.send(request, server.port, server.address);
-            }
-          };
-          send();
-          for (const delay of STUN_RESEND_MS) {
-            this.#stunTimers.push(setTimeout(send, delay));
-          }
-        }
-      }
+      // No name resolved, so nothing was asked.
       if (this.#stunPending.size === 0) this.#gathered();
     }
 
@@ -970,17 +990,21 @@ export function peerConnectionClass(Core: CoreClass): PeerConnectionClass {
       const socket = this.#sockets[number];
       if (socket.reflexive || !this.#core) return true;
       socket.reflexive = true;
-      this.#emitCandidate(
-        this.#call((core) =>
-          core.addReflexiveAddress(
-            number,
-            socketAddress(
-              { address: answer.address, family: 'IPv4' },
-              answer.port,
+      try {
+        this.#emitCandidate(
+          this.#call((core) =>
+            core.addReflexiveAddress(
+              number,
+              socketAddress(
+                { address: answer.address, family: 'IPv4' },
+                answer.port,
+              ),
             ),
           ),
-        ),
-      );
+        );
+      } catch {
+        // A server may answer with an address the module will not offer.
+      }
       const waiting = this.#sockets.some(
         (other) => other.local.family === 'IPv4' && !other.reflexive,
       );

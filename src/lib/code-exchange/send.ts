@@ -611,7 +611,7 @@ export async function completeSend(opts: CompleteSendOptions): Promise<void> {
   for (const candidate of answer.candidates) {
     await rtc.handleSignal({
       type: 'candidate',
-      candidate: { candidate, sdpMid: '0', sdpMLineIndex: 0 },
+      candidate: { candidate, sdpMLineIndex: 0 },
     });
   }
 

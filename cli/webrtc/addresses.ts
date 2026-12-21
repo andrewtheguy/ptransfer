@@ -10,9 +10,11 @@ export interface LocalAddress {
  * The addresses to offer as host candidates, out of what
  * `os.networkInterfaces()` reports.
  *
- * Every address a peer could reach: all but loopback and IPv6 link-local,
- * which names an interface rather than a route and means nothing to the
- * other machine. A machine with nothing else — offline, or a test — offers
+ * Every address a peer could reach: all but loopback and link-local. An
+ * IPv6 link-local address names an interface rather than a route and means
+ * nothing to the other machine; an IPv4 one is what an interface gives
+ * itself when nothing assigns it an address, and str0m refuses it as a
+ * candidate. A machine with nothing else — offline, or a test — offers
  * loopback, so two peers on it can still find each other.
  */
 export function hostAddresses(
@@ -31,6 +33,11 @@ export function hostAddresses(
         loopback.push(entry);
       } else if (info.family === 'IPv6' && /^fe[89ab]/i.test(info.address)) {
         // fe80::/10
+      } else if (
+        info.family === 'IPv4' &&
+        info.address.startsWith('169.254.')
+      ) {
+        // 169.254.0.0/16
       } else {
         routable.push(entry);
       }

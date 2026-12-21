@@ -30,7 +30,10 @@ UDP sockets, gathers the candidates and runs the one timer the module asks
 for. The module shares a thread with everything else, so the sockets ask the
 system for a larger receive buffer and received datagrams are worked through
 a millisecond at a time: a socket buffer that overflows while the thread is
-busy costs SCTP a second-long retransmission timeout.
+busy costs SCTP a second-long retransmission timeout. A channel's
+`bufferedAmount` there counts what the peer has not acknowledged, so a CLI
+sender whose last byte has left its send buffer knows the peer has it — unless
+the peer closed first, which is what a receiver with the whole file does.
 It runs the same webtor-wasm Tor client under Bun, on Linux, macOS and
 Windows (phase 5 of the [roadmap](ROADMAP.md)). On Windows its terminal UI
 is tested in Windows Terminal, or anything drawing through a pseudo console

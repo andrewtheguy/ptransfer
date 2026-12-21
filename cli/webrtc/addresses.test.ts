@@ -41,6 +41,18 @@ describe('hostAddresses', () => {
     ]);
   });
 
+  it('leaves out an IPv4 address an interface gave itself', () => {
+    expect(
+      hostAddresses({
+        eth0: [v4('169.254.1.2')],
+        wlan0: [v4('198.51.100.7'), v4('169.25.4.1')],
+      }),
+    ).toEqual([
+      { address: '198.51.100.7', family: 'IPv4' },
+      { address: '169.25.4.1', family: 'IPv4' },
+    ]);
+  });
+
   it('offers an address once however many interfaces carry it', () => {
     expect(
       hostAddresses({ eth0: [v4('192.0.2.10')], eth1: [v4('192.0.2.10')] }),

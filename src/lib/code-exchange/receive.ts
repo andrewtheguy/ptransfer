@@ -401,9 +401,11 @@ export async function buildDirectAttempt(opts: {
   try {
     await rtc.handleSignal({ type: 'offer', sdp: offer.payload.sdp });
     for (const candidate of offer.payload.candidates) {
+      // By index alone: the section's name is the offerer's to choose, and a
+      // browser refuses a candidate that names one the offer does not have.
       await rtc.handleSignal({
         type: 'candidate',
-        candidate: { candidate, sdpMid: '0', sdpMLineIndex: 0 },
+        candidate: { candidate, sdpMLineIndex: 0 },
       });
     }
     if (isCancelled()) {
