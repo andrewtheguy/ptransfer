@@ -989,22 +989,25 @@ export function peerConnectionClass(Core: CoreClass): PeerConnectionClass {
       this.#stunPending.delete(answer.transactionId);
       const socket = this.#sockets[number];
       if (socket.reflexive || !this.#core) return true;
-      socket.reflexive = true;
+      let candidate: string | undefined;
       try {
-        this.#emitCandidate(
-          this.#call((core) =>
-            core.addReflexiveAddress(
-              number,
-              socketAddress(
-                { address: answer.address, family: 'IPv4' },
-                answer.port,
-              ),
+        candidate = this.#call((core) =>
+          core.addReflexiveAddress(
+            number,
+            socketAddress(
+              { address: answer.address, family: 'IPv4' },
+              answer.port,
             ),
           ),
         );
       } catch {
         // A server may answer with an address the module will not offer.
+        // Another server's answer still can be, if any is still to come.
+        if (this.#stunPending.size === 0) this.#gathered();
+        return true;
       }
+      socket.reflexive = true;
+      this.#emitCandidate(candidate);
       const waiting = this.#sockets.some(
         (other) => other.local.family === 'IPv4' && !other.reflexive,
       );
