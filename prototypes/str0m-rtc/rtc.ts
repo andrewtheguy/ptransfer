@@ -59,7 +59,7 @@ interface Exports {
 }
 
 /** Datagram counters, printed at shutdown with STR0M_RTC_STATS=1. */
-const stats = { in: 0, inBytes: 0, out: 0, outBytes: 0, backlogged: 0, ticks: 0 };
+const stats = { in: 0, inBytes: 0, out: 0, outBytes: 0, backlogged: 0, refused: 0, ticks: 0 };
 if (process.env.STR0M_RTC_STATS) {
   process.on('exit', () => console.error('str0m-rtc stats:', JSON.stringify(stats)));
 }
@@ -166,6 +166,21 @@ function stunRequest(): { packet: Uint8Array; txid: string } {
   view.setUint32(4, STUN_MAGIC);
   crypto.getRandomValues(packet.subarray(8, 20));
   return { packet, txid: Buffer.from(packet.subarray(8, 20)).toString('hex') };
+}
+
+/**
+ * Send a datagram; false means the socket is full and will drain. Bun throws
+ * from the send after an ICMP unreachable (ECONNREFUSED, as when the remote
+ * has exited): that datagram is lost, as a datagram may be, and str0m
+ * retransmits or times out as for any other loss.
+ */
+function udpSend(socket: Socket, data: Uint8Array, port: number, host: string): boolean {
+  try {
+    return socket.udp.send(data, port, host);
+  } catch {
+    stats.refused++;
+    return true;
+  }
 }
 
 /** The mapped address of a Binding success response, if this is one. */
@@ -487,7 +502,7 @@ export class Str0mPeerConnection extends Target {
             setTimeout(done, STUN_TIMEOUT_MS);
           }),
         );
-        socket.udp.send(packet, server.port, ip);
+        udpSend(socket, packet, server.port, ip);
       }
     }
     if (this.iceGatheringState === 'new') this.setGathering('gathering');
@@ -562,7 +577,7 @@ export class Str0mPeerConnection extends Target {
     const { host, port } = this.mod.addr(dstId);
     stats.out++;
     stats.outBytes += data.length;
-    if (socket.backlog.length > 0 || !socket.udp.send(data, port, host)) {
+    if (socket.backlog.length > 0 || !udpSend(socket, data, port, host)) {
       stats.backlogged++;
       socket.backlog.push({ data: data.slice(), port, host });
     }
@@ -571,7 +586,7 @@ export class Str0mPeerConnection extends Target {
   private drain(socket: Socket) {
     while (socket.backlog.length > 0) {
       const next = socket.backlog[0];
-      if (!socket.udp.send(next.data, next.port, next.host)) return;
+      if (!udpSend(socket, next.data, next.port, next.host)) return;
       socket.backlog.shift();
     }
   }
