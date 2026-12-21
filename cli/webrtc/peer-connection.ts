@@ -1002,8 +1002,9 @@ export function peerConnectionClass(Core: CoreClass): PeerConnectionClass {
         );
       } catch {
         // A server may answer with an address the module will not offer.
-        // Another server's answer still can be, if any is still to come.
-        if (this.#stunPending.size === 0) this.#gathered();
+        // Another server's answer still can be, and one whose name is still
+        // resolving has not been asked yet, so the gathering timeout is
+        // what ends the wait.
         return true;
       }
       socket.reflexive = true;
