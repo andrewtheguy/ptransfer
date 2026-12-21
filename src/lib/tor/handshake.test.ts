@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAdaptiveAppendSink } from '@/lib/scratch-sink';
 import { createFileTransferSource } from '@/lib/transfer-source';
+import { expectSameBytes } from '@/test/bytes';
 import { TorFramedStream } from './framing';
 import {
   type ClientHandshake,
@@ -218,6 +219,6 @@ describe('a Tor transfer end to end', () => {
     // Deflated on the wire, restored on receipt.
     expect(wireBytes).toBeLessThan(data.length / 10);
     expect(payload.size).toBe(data.length);
-    expect(new Uint8Array(await payload.arrayBuffer())).toEqual(data);
+    expectSameBytes(new Uint8Array(await payload.arrayBuffer()), data);
   });
 });

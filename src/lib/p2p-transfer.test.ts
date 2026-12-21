@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { expectSameBytes } from '../test/bytes';
 import { fakeDataChannelPair } from '../test/fake-data-channel';
 import { installOpfsMock, type OpfsMock } from '../test/opfs-mock';
 import type { AppendSink } from './append-sink';
@@ -260,7 +261,7 @@ describe('sendFileOverLink', () => {
 
     expect(wireBytes).toBeLessThan(data.length / 10);
     expect(blob.size).toBe(data.length);
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(data);
+    expectSameBytes(new Uint8Array(await blob.arrayBuffer()), data);
   });
 
   it('carries a single-file source as it is on an uncompressed link', async () => {
@@ -275,7 +276,7 @@ describe('sendFileOverLink', () => {
     const { wireBytes, blob } = await roundTrip(source, false, 'identity');
 
     expect(wireBytes).toBe(data.length);
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(data);
+    expectSameBytes(new Uint8Array(await blob.arrayBuffer()), data);
   });
 
   it('never deflates a file whose format is compressed already', async () => {
@@ -288,7 +289,7 @@ describe('sendFileOverLink', () => {
     const { wireBytes, blob } = await roundTrip(source, true, 'identity');
 
     expect(wireBytes).toBe(data.length);
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(data);
+    expectSameBytes(new Uint8Array(await blob.arrayBuffer()), data);
   });
 
   it('opens an archive compressed only on a compressed link', async () => {
@@ -318,7 +319,7 @@ describe('sendFileOverLink', () => {
     );
 
     expect(wireBytes).toBe(data.length);
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(data);
+    expectSameBytes(new Uint8Array(await blob.arrayBuffer()), data);
   });
 
   it('sends a full chunk before an unknown-size archive has finished producing', async () => {
@@ -526,7 +527,7 @@ describe('sendFileOverLink', () => {
     );
     const blob = await received;
     expect(wireBytes).toBe(data.length);
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(data);
+    expectSameBytes(new Uint8Array(await blob.arrayBuffer()), data);
   });
 
   it('fails when the receiver hangs up with bytes still in this side buffer', async () => {
@@ -584,7 +585,7 @@ describe('sendFileOverLink', () => {
       );
       const blob = await receiver.done;
       expect(wireBytes).toBe(data.length);
-      expect(new Uint8Array(await blob.arrayBuffer())).toEqual(data);
+      expectSameBytes(new Uint8Array(await blob.arrayBuffer()), data);
     } finally {
       clearInterval(chatter);
     }

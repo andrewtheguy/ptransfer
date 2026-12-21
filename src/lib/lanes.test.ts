@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectSameBytes } from '../test/bytes';
 import { fakeDataChannelPair } from '../test/fake-data-channel';
 import { ENCRYPTION_CHUNK_SIZE } from './crypto';
 import { createDataChannelDuplex } from './data-channel';
@@ -84,7 +85,7 @@ describe('createLaneLink', () => {
     });
 
     const blob = await receiver.done;
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(data);
+    expectSameBytes(new Uint8Array(await blob.arrayBuffer()), data);
     expect(first.chunks()).toBeGreaterThan(0);
     expect(lane.chunks()).toBeGreaterThan(0);
     expect(first.chunks() + lane.chunks()).toBe(13);
