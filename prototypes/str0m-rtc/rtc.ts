@@ -365,6 +365,8 @@ export class Str0mDataChannel extends Target {
 
   /** @internal */
   opened() {
+    // An ondatachannel handler may have closed it, or the connection, first.
+    if (this.readyState !== 'connecting') return;
     this.readyState = 'open';
     if (this.threshold > 0) {
       this.pc.mod.ex.channel_set_low(this.pc.peer, this.handle, this.threshold);
