@@ -294,8 +294,7 @@ Open items, in no particular order:
   its last acknowledgement, so a close ends the wait whatever was still
   unacknowledged; the receiver always knows its own outcome. Telling bytes
   SCTP never transmitted from bytes awaiting acknowledgement would close the
-  gap, and neither sctp-proto nor str0m says which is which. The stack this
-  one replaced left up to 8 MiB per connection uncounted at any time.
+  gap, and neither sctp-proto nor str0m says which is which.
 
 ## Backlog (Future Considerations)
 
