@@ -854,14 +854,25 @@ export class Str0mPeerConnection extends Target {
       return;
     }
     // disconnect() leaves str0m inert, with no more output, so close the
-    // channels first and pump: their stream resets go out (the sends are
-    // synchronous) and the remote sees its channels close at once.
-    for (const channel of this.channels.values()) channel.close();
-    this.pump();
+    // channels first and send their stream resets: the remote sees its
+    // channels close at once. Only datagrams go out here, never events: a
+    // handler could re-enter close(), and a pump already running (close()
+    // called from a handler) would only defer the work until after the free.
     this.closing = true;
+    for (const channel of this.channels.values()) channel.close();
+    this.sendPending();
     this.mod.ex.peer_close(this.peer);
-    this.pump();
     this.shutdown('closed');
+  }
+
+  /** Send what str0m has to send, dropping its events. */
+  private sendPending() {
+    const { ex } = this.mod;
+    for (let spins = 0; spins < 1000; spins++) {
+      const kind = ex.peer_poll(this.peer);
+      if (kind === K_TRANSMIT) this.transmit(ex.out_a(), ex.out_b(), this.mod.out());
+      else if (kind === K_TIMEOUT || kind === K_DEAD || kind < 0) return;
+    }
   }
 
   private shutdown(state: 'closed' | 'failed') {
