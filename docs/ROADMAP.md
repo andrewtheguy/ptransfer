@@ -287,6 +287,15 @@ Open items, in no particular order:
   same machine or network can still overflow it in that half second, and
   SCTP then stalls for a second before it carries on. Raising
   `net.core.rmem_max` to 2 MiB or more removes it.
+- A CLI sender can report a file sent that the receiver never finished
+  receiving, when the receiver quits while the sender's last megabyte or so
+  per connection is still on its way. A sender waits until the peer has
+  acknowledged every byte, but a receiver with the whole file closes before
+  its last acknowledgement, so a close ends the wait whatever was still
+  unacknowledged; the receiver always knows its own outcome. Telling bytes
+  SCTP never transmitted from bytes awaiting acknowledgement would close the
+  gap, and neither sctp-proto nor str0m says which is which. The stack this
+  one replaced left up to 8 MiB per connection uncounted at any time.
 
 ## Backlog (Future Considerations)
 
