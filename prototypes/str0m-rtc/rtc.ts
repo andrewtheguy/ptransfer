@@ -404,6 +404,12 @@ export class Str0mPeerConnection extends Target {
   private again = false;
   private pumpQueued = false;
   private closing = false;
+  /**
+   * Set once shutdown starts. The module frees the peer then and hands its
+   * slot to the next peer made, so after it nothing may call in with
+   * `this.peer`: every async path checks this first.
+   */
+  private disposed = false;
 
   constructor(
     readonly mod: Module,
@@ -433,6 +439,10 @@ export class Str0mPeerConnection extends Target {
           error: () => {},
         },
       });
+      if (this.disposed) {
+        udp.close();
+        return;
+      }
       const socket: Socket = { udp, id: this.mod.intern(host, udp.port), backlog: [] };
       this.sockets.set(socket.id, socket);
       this.addLocalCandidate(0, socket.id, socket.id);
@@ -446,6 +456,7 @@ export class Str0mPeerConnection extends Target {
       let ip: string;
       try {
         ip = (await lookup(server.host, { family: 4 })).address;
+        if (this.disposed) return;
       } catch {
         continue;
       }
@@ -466,6 +477,7 @@ export class Str0mPeerConnection extends Target {
     await Promise.all(pending);
     this.stun.clear();
     this.stunWaiters.clear();
+    if (this.disposed) return;
     this.setGathering('complete');
     if (this.local) this.fire(eventWith('icecandidate', { candidate: null }));
   }
@@ -479,6 +491,7 @@ export class Str0mPeerConnection extends Target {
   }
 
   private addLocalCandidate(kind: number, addr: number, base: number) {
+    if (this.disposed) return;
     const code = this.mod.ex.peer_add_local_candidate(this.peer, kind, addr, base);
     if (code !== 0) return; // redundant, or refused
     const text = this.mod.outText();
@@ -504,6 +517,7 @@ export class Str0mPeerConnection extends Target {
   // ------------------------------------------------------------------ IO
 
   private onDatagram(socket: Socket, buf: Uint8Array, port: number, host: string) {
+    if (this.disposed) return;
     if (this.stun.size > 0) {
       const mapped = stunMapped(buf);
       if (mapped && this.stun.get(mapped.txid) === socket.id) {
@@ -557,6 +571,7 @@ export class Str0mPeerConnection extends Target {
 
   /** Drain str0m's output until it asks for a timeout. */
   pump() {
+    if (this.disposed) return;
     if (this.pumping) {
       this.again = true;
       return;
@@ -575,6 +590,8 @@ export class Str0mPeerConnection extends Target {
   private pumpOnce() {
     const { ex } = this.mod;
     for (let spins = 0; ; spins++) {
+      // An event handler below may have closed the connection.
+      if (this.disposed) return;
       const kind = ex.peer_poll(this.peer);
       switch (kind) {
         case K_TIMEOUT: {
@@ -586,6 +603,7 @@ export class Str0mPeerConnection extends Target {
           if (this.timer) clearTimeout(this.timer);
           this.timer = setTimeout(() => {
             this.timer = null;
+            if (this.disposed) return;
             stats.ticks++;
             ex.peer_tick(this.peer);
             this.pump();
@@ -707,7 +725,15 @@ export class Str0mPeerConnection extends Target {
     return this.remoteDescription;
   }
 
+  /** Refuse a call on a connection that is closed or has failed. */
+  private live() {
+    if (this.disposed) {
+      throw new DOMException('The connection is closed', 'InvalidStateError');
+    }
+  }
+
   createDataChannel(label: string, _init?: RTCDataChannelInit): Str0mDataChannel {
+    this.live();
     const handle = this.mod.check(
       this.mod.ex.peer_create_channel(this.peer, this.mod.inputText(label)),
       'createDataChannel',
@@ -720,6 +746,7 @@ export class Str0mPeerConnection extends Target {
 
   async createOffer(): Promise<RTCSessionDescriptionInit> {
     await this.ready;
+    this.live();
     this.mod.check(this.mod.ex.peer_create_offer(this.peer), 'createOffer');
     return { type: 'offer', sdp: this.mod.outText() };
   }
@@ -730,6 +757,7 @@ export class Str0mPeerConnection extends Target {
   }
 
   async setLocalDescription(desc?: RTCSessionDescriptionInit): Promise<void> {
+    this.live();
     if (!desc) throw new TypeError('setLocalDescription needs a description');
     this.local = desc;
     this.signalingState = desc.type === 'offer' ? 'have-local-offer' : 'stable';
@@ -747,6 +775,7 @@ export class Str0mPeerConnection extends Target {
 
   async setRemoteDescription(desc: RTCSessionDescriptionInit): Promise<void> {
     await this.ready;
+    this.live();
     const sdp = desc.sdp ?? '';
     if (desc.type === 'offer') {
       this.mod.check(
@@ -773,6 +802,7 @@ export class Str0mPeerConnection extends Target {
   async addIceCandidate(init?: RTCIceCandidateInit | null): Promise<void> {
     const text = init?.candidate;
     if (!text) return;
+    this.live();
     this.mod.check(
       this.mod.ex.peer_add_remote_candidate(this.peer, this.mod.inputText(text)),
       'addIceCandidate',
@@ -781,7 +811,12 @@ export class Str0mPeerConnection extends Target {
   }
 
   close(): void {
-    if (this.connectionState === 'closed') return;
+    if (this.disposed) {
+      // Failed earlier: the peer is already freed, and its slot may be
+      // another connection's by now.
+      this.setConnection('closed');
+      return;
+    }
     this.closing = true;
     this.mod.ex.peer_close(this.peer);
     this.pump();
@@ -789,7 +824,8 @@ export class Str0mPeerConnection extends Target {
   }
 
   private shutdown(state: 'closed' | 'failed') {
-    if (this.connectionState === 'closed') return;
+    if (this.disposed) return;
+    this.disposed = true;
     this.clearConnectTimer();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
