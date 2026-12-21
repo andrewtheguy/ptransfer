@@ -276,7 +276,12 @@ export class Str0mDataChannel extends Target {
    * browser's does past a close, and data-channel.ts's flush() relies on
    * that to tell bytes that left from bytes the close dropped. It is read
    * before str0m is told, since str0m drops a closing stream's buffer. A
-   * close the remote starts reads 0: str0m has reset the stream by then.
+   * close the remote starts reads 0: str0m has reset the stream by then, so
+   * flush() resolves even if the remote closed before taking everything.
+   * Left so on purpose: str0m counts a byte until it is SACKed, and a str0m
+   * remote sends its reset ahead of a delayed SACK (200 ms), so a count kept
+   * through the reset would fail a transfer whose receiver hung up the moment
+   * it had the file — ptransfer's normal ending.
    */
   private unsentAtClose = 0;
 
