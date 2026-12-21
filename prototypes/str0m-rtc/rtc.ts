@@ -253,6 +253,14 @@ export class Str0mDataChannel extends Target {
   /** Messages str0m had no room for yet, in order. */
   private queue: { bytes: Uint8Array; binary: number }[] = [];
   private queuedBytes = 0;
+  /**
+   * What was still unsent — in str0m's buffer or queued here — when the
+   * channel closed. `bufferedAmount` keeps it after a close, as a browser's
+   * does, and data-channel.ts's flush() relies on that to tell bytes that
+   * left from bytes the close dropped. A close the remote starts reads 0:
+   * str0m reports no buffer for a stream it has reset.
+   */
+  private unsentAtClose = 0;
 
   constructor(
     private pc: Str0mPeerConnection,
@@ -272,7 +280,7 @@ export class Str0mDataChannel extends Target {
   }
 
   get bufferedAmount(): number {
-    if (this.readyState !== 'open') return this.queuedBytes;
+    if (this.readyState === 'closed') return this.unsentAtClose;
     return this.pc.mod.ex.channel_buffered(this.pc.peer, this.handle) + this.queuedBytes;
   }
 
@@ -354,6 +362,9 @@ export class Str0mDataChannel extends Target {
   /** @internal */
   closed() {
     if (this.readyState === 'closed') return;
+    // Read while the peer is still allocated: shutdown closes its channels
+    // before it frees the peer.
+    this.unsentAtClose = this.bufferedAmount;
     this.readyState = 'closed';
     this.queue = [];
     this.queuedBytes = 0;
