@@ -1,7 +1,7 @@
 {
   "name": "ptransfer",
   "private": true,
-  "version": "0.0.19",
+  "version": "0.0.20",
   "packageManager": "bun@1.4.4",
   "type": "module",
   "scripts": {
@@ -33,7 +33,7 @@
   "dependencies": {
     "@andrewtheguy/fast-qr-wasm": "https://github.com/andrewtheguy/fast_qr/releases/download/v0.0.5/andrewtheguy-fast-qr-wasm-0.0.5.tgz",
     "@andrewtheguy/rxing-wasm": "https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.12/andrewtheguy-rxing-wasm-0.0.12.tgz",
-    "@andrewtheguy/webtor-wasm": "https://github.com/andrewtheguy/webtor-rs/releases/download/v0.0.1-alpha.25/andrewtheguy-webtor-wasm-0.0.1-alpha.25.tgz",
+    "@andrewtheguy/webtor-wasm": "https://github.com/andrewtheguy/webtor-rs/releases/download/v0.0.1-alpha.27/andrewtheguy-webtor-wasm-0.0.1-alpha.27.tgz",
     "@noble/curves": "^2.0.1",
     "@noble/hashes": "^2.0.1",
     "@opentui/core": "^0.5.11",

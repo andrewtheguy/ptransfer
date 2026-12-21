@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { expectSameBytes } from '../../test/bytes';
 import { installOpfsMock, type OpfsMock } from '../../test/opfs-mock';
 import { ENCRYPTION_CHUNK_SIZE } from '../crypto';
 import { P2PConnectionError } from '../errors';
@@ -113,7 +114,7 @@ describe('Tor transfer', () => {
 
     const [wireBytes, payload] = await Promise.all([sending, receiving]);
     expect(wireBytes).toBe(data.length);
-    expect(new Uint8Array(await payload.arrayBuffer())).toEqual(data);
+    expectSameBytes(new Uint8Array(await payload.arrayBuffer()), data);
   });
 
   it('ends the sender when a cancelled receiver hangs up', async () => {

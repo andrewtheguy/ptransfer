@@ -1,5 +1,6 @@
 import { unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { expectSameBytes } from '../test/bytes';
 import {
   archiveTimestamp,
   createZipTransferSource,
@@ -127,7 +128,7 @@ async function expectDeflatedEntriesWithValidCrc(
       dataOffset + entry.compressedSize,
     );
     const inflated = await inflateRaw(compressed);
-    expect(inflated, `inflated bytes for ${name}`).toEqual(bytes);
+    expectSameBytes(inflated, bytes, `inflated bytes for ${name}`);
     expect(entry.crc, `CRC of inflated bytes for ${name}`).toBe(
       crc32(inflated),
     );
@@ -218,14 +219,15 @@ describe('createZipTransferSource', () => {
       const nameLength = view.getUint16(entry.localOffset + 26, true);
       const extraLength = view.getUint16(entry.localOffset + 28, true);
       const dataOffset = entry.localOffset + 30 + nameLength + extraLength;
-      expect(
+      expectSameBytes(
         archive.subarray(dataOffset, dataOffset + bytes.length),
+        bytes,
         `stored bytes for ${name}`,
-      ).toEqual(bytes);
+      );
     }
     const unpacked = unzipSync(archive);
     for (const [name, bytes] of Object.entries(expected)) {
-      expect(unpacked[name]).toEqual(bytes);
+      expectSameBytes(unpacked[name], bytes, name);
     }
   });
 
@@ -345,7 +347,7 @@ describe('createZipTransferSource', () => {
     }
     const entries = unzipSync(archive);
     for (const [name, data] of Object.entries(expected)) {
-      expect(entries[name]).toEqual(data);
+      expectSameBytes(entries[name], data, name);
     }
     await expectDeflatedEntriesWithValidCrc(archive, expected);
   });
