@@ -112,7 +112,15 @@ class Module {
     return id;
   }
 
-  /** Host and port of an interned address, including ones str0m interned. */
+  /** Whether `addr(id)` can answer without a call into the module. */
+  knows(id: number): boolean {
+    return this.addrs[id] !== undefined;
+  }
+
+  /**
+   * Host and port of an interned address, including ones str0m interned.
+   * Resolving one not yet known overwrites the out buffer.
+   */
   addr(id: number): { host: string; port: number } {
     let a = this.addrs[id];
     if (!a) {
@@ -517,6 +525,9 @@ export class Str0mPeerConnection extends Target {
   private transmit(srcId: number, dstId: number, data: Uint8Array) {
     const socket = this.sockets.get(srcId);
     if (!socket) return;
+    // `data` is a view of the module's out buffer, which resolving a new
+    // address overwrites with its text: keep a copy first.
+    if (!this.mod.knows(dstId)) data = data.slice();
     const { host, port } = this.mod.addr(dstId);
     stats.out++;
     stats.outBytes += data.length;
