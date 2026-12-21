@@ -181,7 +181,9 @@ function stunMapped(
     const type = view.getUint16(at);
     const len = view.getUint16(at + 2);
     const value = at + 4;
-    if ((type === 0x0020 || type === 0x0001) && view.getUint8(value + 1) === 0x01) {
+    // A truncated attribute ends the message; an IPv4 address takes 8 bytes.
+    if (value + len > end) break;
+    if ((type === 0x0020 || type === 0x0001) && len >= 8 && view.getUint8(value + 1) === 0x01) {
       const xor = type === 0x0020;
       const port = view.getUint16(value + 2) ^ (xor ? STUN_MAGIC >>> 16 : 0);
       const ip = view.getUint32(value + 4) ^ (xor ? STUN_MAGIC : 0);
