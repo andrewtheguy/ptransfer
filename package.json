@@ -33,7 +33,7 @@
   "dependencies": {
     "@andrewtheguy/fast-qr-wasm": "https://github.com/andrewtheguy/fast_qr/releases/download/v0.0.5/andrewtheguy-fast-qr-wasm-0.0.5.tgz",
     "@andrewtheguy/rxing-wasm": "https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.15/andrewtheguy-rxing-wasm-0.0.15.tgz",
-    "@andrewtheguy/str0m-wasm": "file:../str0m-wasm/pkg",
+    "@andrewtheguy/str0m-wasm": "https://github.com/andrewtheguy/str0m-wasm/releases/download/v0.0.1/andrewtheguy-str0m-wasm-0.0.1.tgz",
     "@andrewtheguy/webtor-wasm": "https://github.com/andrewtheguy/webtor-rs/releases/download/v0.0.1-alpha.27/andrewtheguy-webtor-wasm-0.0.1-alpha.27.tgz",
     "@noble/curves": "^2.0.1",
     "@noble/hashes": "^2.0.1",
