@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ptransfer",
   "compatibility_date": "2026-12-01",
+  // The site is served at its own domain only.
+  "workers_dev": false,
   // Static files only, no Worker script. An unknown path gets index.html,
   // which is what the app's client-side routes need.
   "assets": {
