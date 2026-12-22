@@ -1,5 +1,5 @@
 // Offline QR transfer app, suggested when a direct P2P connection can't be made.
-export const OFFLINE_QR_TRANSFER_URL = 'https://qrsecure.kuvi.dev/transfer';
+export const OFFLINE_QR_TRANSFER_URL = 'https://qrsecure.app/transfer';
 
 /** Suggested for files over 2 GiB, or for a command line on Windows. */
 export const BEAM_RS_URL = 'https://github.com/andrewtheguy/beam-rs';
