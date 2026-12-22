@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util';
  *   targets are glibc, which `OPENTUI_LIBC` pins at build time.
  * - node-datachannel's addon, which its loader picks by a name computed at
  *   run time; the bundler cannot follow that, so a plugin swaps the loader
- *   for a static require of the target's `node_datachannel.node`.
+ *   for a static import of the target's `node_datachannel.node`.
  *
  * `bun install` installs only the host's optional packages, which is why a
  * release builds each target on its own machine.
@@ -50,12 +50,11 @@ type Target = keyof typeof TARGETS;
 
 const ROOT = resolve(import.meta.dirname, '..');
 
-// node-datachannel's CommonJS loader, the module the plugin stands in for: the
-// package's `bun` export condition points at its CommonJS build. The path is
-// the system's own, so `\` separates it on Windows: a pattern with `/` alone
-// matches nothing there, and the executable ships without the addon.
+// node-datachannel's ESM loader, the module the plugin stands in for. The
+// path is the system's own, so `\` separates it on Windows: a pattern with
+// `/` alone matches nothing there, and the executable ships without the addon.
 const ADDON_LOADER =
-  /node-datachannel[\\/]dist[\\/]cjs[\\/]lib[\\/]node-datachannel\.cjs$/;
+  /node-datachannel[\\/]dist[\\/]esm[\\/]lib[\\/]node-datachannel\.mjs$/;
 
 function hostTarget(): Target {
   // Bun names Windows targets `windows`, where Node's platform is `win32`.
@@ -121,7 +120,7 @@ async function main(): Promise<void> {
             swapped = true;
             return {
               loader: 'js',
-              contents: `exports.default = require(${JSON.stringify(addon)});\n`,
+              contents: `export { default } from ${JSON.stringify(addon)};\n`,
             };
           });
         },
