@@ -315,6 +315,11 @@ Serve them at their clean paths (`/about`, `/es/`, `/es/about`), which
 `html_handling` in `wrangler.jsonc` does. The site's origin for those absolute links is
 `SITE_ORIGIN` in `src/i18n/pages.ts`.
 
+`public/robots.txt` welcomes search engines and AI crawlers to everything but
+`/debug`, and `public/llms.txt` describes the app for language models, which
+mostly don't run JavaScript and find no text in the pages. Update `llms.txt` when
+what it says changes.
+
 ### Deployment Path Requirement (Multi-QR Code Exchange)
 
 Multi-QR URLs are generated from `window.location.origin` and then append `/r#...`.

@@ -1,0 +1,39 @@
+# pTransfer
+
+> A free web app and command line app that sends files and folders between devices, end-to-end encrypted with AES-256-GCM, with no account and no central file server. In English and Spanish.
+
+The web app runs in JavaScript, so its pages have no text until it starts. This file describes them.
+
+## Transfer modes
+
+The sender chooses one; the receiver uses what the sender gives them, and the app works out the mode.
+
+- Code Exchange (default): the two devices swap connection codes by QR code or copy and paste, then connect directly over WebRTC. On the same local network it needs no internet once the page has loaded.
+- PIN Exchange: the sender reads out a short PIN that changes every 2 minutes, and enters the confirmation code the receiver gets. Public Nostr relays carry the encrypted connection codes. Both devices need internet.
+- Tor Onion Service: the sender publishes a Tor onion service and a one-time password. The two networks never connect directly, so neither side learns the other's address. Slower than the other two.
+
+If Code Exchange or PIN Exchange can't connect directly, files up to 100 MiB can travel, encrypted, through public Nostr relays instead.
+
+## Limits
+
+- 2 GiB per transfer over a direct connection.
+- 100 MiB per transfer over Tor or Nostr relays.
+
+## Command line app
+
+`ptransfer` runs the same protocol on Linux (x64 and arm64), macOS (Apple silicon) and Windows (x64), and exchanges files with the web app or another terminal.
+
+## Pages
+
+Each page is also in Spanish under `/es/`, such as `/es/about`.
+
+- [Home](https://ptransfer.app/)
+- [Send](https://ptransfer.app/send): send files or a folder
+- [Receive](https://ptransfer.app/receive): receive what a sender shares with you
+- [Command line app](https://ptransfer.app/cli): installing and using `ptransfer`
+- [About](https://ptransfer.app/about): how a transfer is kept private
+
+## Source
+
+- [andrewtheguy/ptransfer](https://github.com/andrewtheguy/ptransfer): source code and documentation
+- [Architecture](https://github.com/andrewtheguy/ptransfer/blob/main/docs/ARCHITECTURE.md): the transfer flows and encryption in detail
