@@ -29,9 +29,9 @@ const INTEGRATION_TESTS = 'src/lib/nostr-file/live.test.ts';
 const TUI_TESTS = '**/*.tui.test.tsx';
 
 function getGitCommitHash(): string {
-  // Cloudflare Pages exposes the deployed commit via this env var. Local builds
+  // Workers Builds exposes the deployed commit via this env var. Local builds
   // fall back to a placeholder to avoid confusion about which commit is running.
-  const cfSha = process.env.CF_PAGES_COMMIT_SHA;
+  const cfSha = process.env.WORKERS_CI_COMMIT_SHA;
   return cfSha ? cfSha.slice(0, 7) : 'local';
 }
 

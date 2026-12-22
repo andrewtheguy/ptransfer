@@ -283,20 +283,36 @@ bun run format:check
 `.github/workflows/format.yml` runs `bun run format:check` on every push to
 `main` and on pull requests.
 
-### Cloudflare Pages
+### Cloudflare Workers
 
-Use `bun install --frozen-lockfile && bun run build` as the build command and
-`dist` as the output directory.
+The site is static files with no Worker script; `wrangler.jsonc` says how they
+are served. To deploy from Git, create a Worker named `ptransfer` from the
+repository with Workers Builds:
+
+- Build command: `bun install --frozen-lockfile && bun run build`
+- Deploy command: `bunx wrangler deploy`
+- Build variable: `BUN_VERSION` set to the Bun version above
+
+To deploy from a checkout, log in once with `bunx wrangler login`, then:
+
+```bash
+bun run build && bunx wrangler deploy
+```
+
+Build right before deploying: `bun run build` empties `dist`, which removes the
+executables `bun run build:cli` leaves in `dist/cli`. The footer shows the
+commit only for a Workers Builds deploy; one from a checkout shows `local`.
 
 ### Routing (Required)
 
-The app uses `BrowserRouter` only. Configure hosting to rewrite unknown paths to `index.html`.
+The app uses `BrowserRouter` only. Hosting must rewrite unknown paths to `index.html`,
+which `not_found_handling` in `wrangler.jsonc` does.
 
 The build also writes one HTML file per indexed page and language — `about.html`,
 `es/index.html`, `es/about.html`, … — each with its own `lang`, title,
 description, canonical link and `hreflang` alternates, plus `sitemap.xml`.
 Serve them at their clean paths (`/about`, `/es/`, `/es/about`), which
-Cloudflare Pages does by default. The site's origin for those absolute links is
+`html_handling` in `wrangler.jsonc` does. The site's origin for those absolute links is
 `SITE_ORIGIN` in `src/i18n/pages.ts`.
 
 ### Deployment Path Requirement (Multi-QR Code Exchange)

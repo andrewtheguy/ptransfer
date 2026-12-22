@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ptransfer",
+  "compatibility_date": "2026-12-01",
+  // Static files only, no Worker script. An unknown path gets index.html,
+  // which is what the app's client-side routes need.
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "single-page-application"
+  }
+}

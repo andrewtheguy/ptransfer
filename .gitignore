@@ -7,6 +7,7 @@ node_modules
 dist
 dist-ssr
 *.local
+.wrangler
 
 # WASM files (copied from node_modules via postinstall)
 public/*.wasm
