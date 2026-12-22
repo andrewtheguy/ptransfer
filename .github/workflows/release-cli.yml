@@ -1,8 +1,9 @@
 # Builds the CLI as one self-contained executable per release target and
-# publishes them as a GitHub release, run by hand off whatever branch is being
-# released. The version is `CLI_VERSION`, read from `package.json`; the run
-# refuses to go on if its tag already exists, so a release is a version bump
-# away. The tag itself is created when the draft is published at the end.
+# publishes them, compressed, as a GitHub release, run by hand off whatever
+# branch is being released. The version is `CLI_VERSION`, read from
+# `package.json`; the run refuses to go on if its tag already exists, so a
+# release is a version bump away. The tag itself is created when the draft is
+# published at the end.
 #
 # `bun install` installs only the running machine's native packages — OpenTUI's
 # core and node-datachannel's addon — so each target builds on its own runner
@@ -13,6 +14,14 @@ name: Release CLI (Manual)
 
 on:
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: "Runner for the macOS build: the self-hosted macvm runner, or GitHub's macos-latest when it is down or for a run from a branch other than main"
+        type: choice
+        options:
+          - macvm
+          - macos-latest
+        default: macvm
 
 permissions:
   contents: write
@@ -90,7 +99,9 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: bun-linux-arm64
             binary: ptransfer-linux-arm64
-          - runner: macos-latest
+          # The organization's macvm runner group takes only this file as it is
+          # on main: a prerelease from another branch picks macos-latest.
+          - runner: ${{ inputs.mac_runner }}
             target: bun-darwin-arm64
             binary: ptransfer-macos-arm64
           - runner: windows-latest
@@ -100,9 +111,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # setup-bun, `bun install` and the CLI itself write under the home
+      # directory, which on a self-hosted Mac outlives the job and is shared
+      # with every other one. The runner empties its temporary directory.
+      - name: Keep the home directory to this job (self-hosted runner)
+        if: runner.environment == 'self-hosted'
+        run: |
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+
+      # GitHub's cache is unreliable on a self-hosted runner: devtools'
+      # claude/github-runners.md, "Build cache".
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
+          no-cache: ${{ runner.environment == 'self-hosted' }}
 
       - run: bun install --frozen-lockfile
 
@@ -184,6 +207,13 @@ jobs:
           pattern: ptransfer-*
           path: artifacts
           merge-multiple: true
+
+      - name: Compress the executables
+        # .gz on Linux and macOS, .zip on Windows, each holding one executable.
+        working-directory: artifacts
+        run: |
+          gzip -9 ptransfer-linux-amd64 ptransfer-linux-arm64 ptransfer-macos-arm64
+          zip -9 -m ptransfer-windows-amd64.zip ptransfer-windows-amd64.exe
 
       - name: List artifacts
         run: ls -la artifacts/

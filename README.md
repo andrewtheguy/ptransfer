@@ -55,8 +55,8 @@ after `bash -s --`: a release tag
 installs that release instead of the latest, `--prerelease` takes the newest
 prerelease, and `--download-only` leaves the binary in the current directory
 rather than installing it. By hand, download
-`ptransfer-linux-amd64`, `ptransfer-linux-arm64` or `ptransfer-macos-arm64`
-and `chmod +x` it.
+`ptransfer-linux-amd64.gz`, `ptransfer-linux-arm64.gz` or
+`ptransfer-macos-arm64.gz`, `gunzip` it and `chmod +x` the result.
 
 On Windows, in PowerShell — Windows PowerShell 5.1 or PowerShell 7:
 
@@ -75,7 +75,8 @@ executable in the current directory:
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/andrewtheguy/ptransfer/main/install.ps1))) -Prerelease
 ```
 
-By hand, download `ptransfer-windows-amd64.exe`. It is not signed, so a copy a
+By hand, download `ptransfer-windows-amd64.zip` and extract the
+`ptransfer-windows-amd64.exe` in it. It is not signed, so a copy a
 browser downloaded gets a SmartScreen warning the first time it runs; the
 installer's download does not. There is no Arm build; Windows on Arm's x64
 emulation may run this one, untested. WSL counts as Linux and takes

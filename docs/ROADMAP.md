@@ -142,9 +142,11 @@ behind a portability layer:
      by `bun run build:cli` (`scripts/build-cli.ts`). The `Release CLI`
      workflow is run by hand, takes its version from `CLI_VERSION` and refuses
      a version already tagged, builds each target on its own runner and
-     smoke-tests the binary there, then publishes the executables themselves —
-     `ptransfer-linux-amd64`, `ptransfer-linux-arm64`, `ptransfer-macos-arm64`
-     — on a draft release, whose publishing creates the `v<version>` tag.
+     smoke-tests the binary there, then publishes the executables compressed —
+     `ptransfer-linux-amd64.gz`, `ptransfer-linux-arm64.gz`,
+     `ptransfer-macos-arm64.gz` — on a draft release, whose publishing creates
+     the `v<version>` tag. The macOS build runs on the organization's own Macs,
+     the `macvm` runners, unless the run picks `macos-latest`.
      `install.sh` takes the one that fits the machine it runs on and verifies
      it against the checksum GitHub published with the release.
    - OpenTUI draws through a native Zig core it loads over FFI, from a
@@ -229,7 +231,7 @@ behind a portability layer:
    - **5c** (done, released in v0.0.12): shipping.
      - A `windows-latest` row in the `Release CLI` workflow builds
        `ptransfer-windows-amd64.exe` and smoke-tests it in PowerShell, away
-       from the checkout.
+       from the checkout; it is released as `ptransfer-windows-amd64.zip`.
      - `install.ps1` runs under Windows PowerShell 5.1, what a stock Windows
        runs `irm | iex` in, as well as PowerShell 7. It checks the download
        with `Get-FileHash` against the digest GitHub published, installs into

@@ -31,6 +31,8 @@ $ProgressPreference = 'SilentlyContinue'
 
 $Repo = 'andrewtheguy/ptransfer'
 $Binary = 'ptransfer-windows-amd64.exe'
+# The release asset: a zip with the executable as its only entry.
+$Archive = 'ptransfer-windows-amd64.zip'
 $Api = "https://api.github.com/repos/$Repo/releases"
 
 function Info([string] $Message) { Write-Host "[INFO] $Message" -ForegroundColor Green }
@@ -69,10 +71,10 @@ try { $release = Get-Release }
 catch { Fail "Could not fetch release information from GitHub: $($_.Exception.Message)" }
 Info "Release: $($release.tag_name)"
 
-$asset = $release.assets | Where-Object { $_.name -eq $Binary } | Select-Object -First 1
-if (-not $asset) { Fail "Release $($release.tag_name) has no $Binary; it may predate the Windows build." }
+$asset = $release.assets | Where-Object { $_.name -eq $Archive } | Select-Object -First 1
+if (-not $asset) { Fail "Release $($release.tag_name) has no $Archive." }
 if ($asset.digest -notmatch '^sha256:([0-9a-f]{64})$') {
-    Fail "GitHub published no SHA-256 digest for $Binary in $($release.tag_name); not installing an unchecked download."
+    Fail "GitHub published no SHA-256 digest for $Archive in $($release.tag_name); not installing an unchecked download."
 }
 $expected = $Matches[1]
 Info "Expected checksum: $($expected.Substring(0, 16))..."
@@ -81,14 +83,24 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) "ptransfer-install-$PID"
 New-Item -ItemType Directory -Force -Path $temp | Out-Null
 try {
     $download = Join-Path $temp $Binary
+    $zipped = Join-Path $temp $Archive
     Info "Downloading $($asset.browser_download_url)"
-    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $download
+    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zipped
 
-    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash.ToLowerInvariant()
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipped).Hash.ToLowerInvariant()
     if ($actual -ne $expected) {
         Fail "Checksum verification FAILED. Expected $expected, got $actual."
     }
     Info "Checksum verified: $($actual.Substring(0, 16))..."
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($zipped)
+    try {
+        if ($zip.Entries.Count -ne 1) { Fail "Expected one file in $Archive, found $($zip.Entries.Count)." }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.Entries[0], $download, $true)
+    } finally {
+        $zip.Dispose()
+    }
 
     if ($DownloadOnly) {
         $saved = Join-Path (Get-Location).Path $Binary

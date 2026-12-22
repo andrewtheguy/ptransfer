@@ -231,21 +231,23 @@ get_binary_name() {
     BINARY_NAME="ptransfer-${OS}-${ARCH}"
 }
 
-# Download binary
+# Download the compressed binary, verify it and unpack it to the given path
 download_binary() {
     local base_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${RELEASE_TAG}"
-    local url="${base_url}/${BINARY_NAME}"
+    local archive="${BINARY_NAME}.gz"
+    local url="${base_url}/${archive}"
     local output_path="$1"
+    local archive_path="${output_path}.gz"
 
-    print_info "Downloading ${BINARY_NAME} from ${url}"
+    print_info "Downloading ${archive} from ${url}"
 
     if command -v curl >/dev/null 2>&1; then
-        if ! curl -fL -o "$output_path" "$url"; then
+        if ! curl -fL -o "$archive_path" "$url"; then
             print_error "Failed to download binary"
             exit 1
         fi
     elif command -v wget >/dev/null 2>&1; then
-        if ! wget -O "$output_path" "$url"; then
+        if ! wget -O "$archive_path" "$url"; then
             print_error "Failed to download binary"
             exit 1
         fi
@@ -254,17 +256,18 @@ download_binary() {
         exit 1
     fi
 
-    # Verify checksum
-    if [ -z "$EXPECTED_CHECKSUM" ]; then
-        print_error "No checksum available for verification. Aborting."
-        rm -f "$output_path"
-        exit 1
-    fi
-    if ! verify_checksum "$output_path" "$EXPECTED_CHECKSUM"; then
+    if ! verify_checksum "$archive_path" "$EXPECTED_CHECKSUM"; then
         print_error "Binary integrity check failed. Aborting."
-        rm -f "$output_path"
+        rm -f "$archive_path"
         exit 1
     fi
+
+    if ! gunzip -c "$archive_path" > "$output_path"; then
+        print_error "Failed to decompress ${archive}"
+        rm -f "$archive_path" "$output_path"
+        exit 1
+    fi
+    rm -f "$archive_path"
 }
 
 # Download only - save to current directory
@@ -369,10 +372,12 @@ install() {
         exit 1
     fi
 
-    EXPECTED_CHECKSUM=$(get_expected_checksum "$RELEASE_JSON" "$BINARY_NAME")
-    if [ -n "$EXPECTED_CHECKSUM" ]; then
-        print_info "Expected checksum: ${EXPECTED_CHECKSUM:0:16}..."
+    EXPECTED_CHECKSUM=$(get_expected_checksum "$RELEASE_JSON" "${BINARY_NAME}.gz")
+    if [ -z "$EXPECTED_CHECKSUM" ]; then
+        print_error "Release ${RELEASE_TAG} has no ${BINARY_NAME}.gz with a checksum to verify it by."
+        exit 1
     fi
+    print_info "Expected checksum: ${EXPECTED_CHECKSUM:0:16}..."
 
     if [ "$DOWNLOAD_ONLY" = true ]; then
         download_only

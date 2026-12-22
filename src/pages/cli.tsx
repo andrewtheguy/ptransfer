@@ -860,19 +860,19 @@ export function CliPage() {
                   <>
                     Or download{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      ptransfer-linux-amd64
+                      ptransfer-linux-amd64.gz
                     </code>
                     ,{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      ptransfer-linux-arm64
+                      ptransfer-linux-arm64.gz
                     </code>
                     ,{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      ptransfer-macos-arm64
+                      ptransfer-macos-arm64.gz
                     </code>{' '}
                     or{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      ptransfer-windows-amd64.exe
+                      ptransfer-windows-amd64.zip
                     </code>{' '}
                     yourself from{' '}
                     <a
@@ -883,11 +883,15 @@ export function CliPage() {
                     >
                       Releases
                     </a>{' '}
-                    and{' '}
+                    and unpack it, with{' '}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono">
+                      gunzip
+                    </code>{' '}
+                    and then{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
                       chmod +x
                     </code>{' '}
-                    it on Linux and macOS; Windows may warn about an unsigned
+                    on Linux and macOS; Windows may warn about an unsigned
                     download, which the installer avoids. A release tag after{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
                       -s --
@@ -899,19 +903,19 @@ export function CliPage() {
                   <>
                     O descarga tú mismo{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      ptransfer-linux-amd64
+                      ptransfer-linux-amd64.gz
                     </code>
                     ,{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      ptransfer-linux-arm64
+                      ptransfer-linux-arm64.gz
                     </code>
                     ,{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      ptransfer-macos-arm64
+                      ptransfer-macos-arm64.gz
                     </code>{' '}
                     o{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
-                      ptransfer-windows-amd64.exe
+                      ptransfer-windows-amd64.zip
                     </code>{' '}
                     desde{' '}
                     <a
@@ -922,7 +926,11 @@ export function CliPage() {
                     >
                       Versiones
                     </a>{' '}
-                    y dale permisos con{' '}
+                    y descomprímelo, con{' '}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono">
+                      gunzip
+                    </code>{' '}
+                    y después{' '}
                     <code className="rounded bg-muted px-1 py-0.5 font-mono">
                       chmod +x
                     </code>{' '}
