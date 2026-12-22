@@ -210,10 +210,13 @@ jobs:
 
       - name: Compress the executables
         # .gz on Linux and macOS, .zip on Windows, each holding one executable.
+        # All four at once and at the default level: -9 takes twice as long to
+        # save under half a percent.
         working-directory: artifacts
         run: |
-          gzip -9 ptransfer-linux-amd64 ptransfer-linux-arm64 ptransfer-macos-arm64
-          zip -9 -m ptransfer-windows-amd64.zip ptransfer-windows-amd64.exe
+          zip -m ptransfer-windows-amd64.zip ptransfer-windows-amd64.exe & zip=$!
+          printf '%s\n' ptransfer-linux-amd64 ptransfer-linux-arm64 ptransfer-macos-arm64 | xargs -P 3 -n 1 gzip
+          wait "$zip"
 
       - name: List artifacts
         run: ls -la artifacts/
