@@ -268,7 +268,7 @@ phase 1 was built, the last two after phase 2a:
 - node-datachannel 0.33 embeds too, with help. It chooses its addon package by
   a name computed at run time, which the bundler cannot follow, so a compiled
   binary fails with "Cannot load native addon". A build plugin that replaces
-  that lookup with a static import of the target's `node_datachannel.node`
+  that lookup with a static require of the target's `node_datachannel.node`
   gets it embedded, and the binary then opened a data channel over loopback
   with no `node_modules` present.
 
