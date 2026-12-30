@@ -280,8 +280,10 @@ bun run format
 bun run format:check
 ```
 
-`.github/workflows/format.yml` runs `bun run format:check` on every push to
-`main` and on pull requests.
+`.github/workflows/format.yml` runs `bun run format:check` when started by
+hand (`gh workflow run format.yml --ref <branch>`), and
+`.github/workflows/ci.yml` the lint, the type check and the CLI's unit tests. A
+release runs none of them.
 
 ### Cloudflare Workers
 
