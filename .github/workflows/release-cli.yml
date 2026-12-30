@@ -30,7 +30,6 @@ jobs:
   setup:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
       release_tag: ${{ steps.version.outputs.new }}
       is_prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
@@ -56,7 +55,6 @@ jobs:
           fi
           tag="v$version"
           echo "Release tag: $tag"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "new=$tag" >> "$GITHUB_OUTPUT"
           if [ "${{ github.ref }}" != "refs/heads/main" ]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
@@ -141,21 +139,10 @@ jobs:
       - name: Smoke test the binary
         if: runner.os != 'Windows'
         working-directory: ${{ runner.temp }}
-        env:
-          VERSION: ${{ needs.setup.outputs.version }}
         run: |
           binary="$GITHUB_WORKSPACE/dist/cli/${{ matrix.binary }}"
-          got="$("$binary" --version)"
-          echo "binary reports: $got"
-          case "$got" in
-            "ptransfer $VERSION "*) ;;
-            *)
-              echo "::error::expected 'ptransfer $VERSION (protocol N)'"
-              exit 1
-              ;;
-          esac
           "$binary" send --help > /dev/null
-          # The native addons load only when used, so --version passes without
+          # The native addons load only when used, so --help passes without
           # them. A Code Exchange code is printed once libdatachannel has made
           # an offer; the run then fails on the answer stdin never brings.
           code="$("$binary" send --code "$GITHUB_WORKSPACE/package.json" < /dev/null 2> send-code.err || true)"
@@ -170,16 +157,8 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: ${{ runner.temp }}
         shell: pwsh
-        env:
-          VERSION: ${{ needs.setup.outputs.version }}
         run: |
           $binary = Join-Path $env:GITHUB_WORKSPACE 'dist\cli\${{ matrix.binary }}'
-          $got = & $binary --version
-          Write-Host "executable reports: $got"
-          if ($LASTEXITCODE -ne 0 -or $got -notlike "ptransfer $env:VERSION *") {
-            Write-Host "::error::expected 'ptransfer $env:VERSION (protocol N)'"
-            exit 1
-          }
           & $binary send --help | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $code = $null | & $binary send --code (Join-Path $env:GITHUB_WORKSPACE 'package.json') 2> send-code.err

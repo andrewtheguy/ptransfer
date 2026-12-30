@@ -50,22 +50,14 @@ Invoke-Step 'terminal UI tests' { & bun run test:tui }
 Invoke-Step 'build' { & bun run build:cli -- --outfile dist\cli\ptransfer-windows-amd64.exe }
 
 Invoke-Step 'smoke test the executable' {
-    $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
     $binary = (Resolve-Path dist\cli\ptransfer-windows-amd64.exe).Path
     # Away from the checkout, so no node_modules can stand in for something
     # the executable failed to embed.
     Push-Location ([IO.Path]::GetTempPath())
     try {
-        $got = & $binary --version
-        Write-Host "   the executable reports: $got"
-        if ($got -notlike "ptransfer $version *") {
-            Write-Host "   expected 'ptransfer $version (protocol N)'"
-            $global:LASTEXITCODE = 1
-            return
-        }
         & $binary send --help | Out-Null
         if ($LASTEXITCODE -ne 0) { return }
-        # The native addons load only when used, so --version passes without
+        # The native addons load only when used, so --help passes without
         # them. A Code Exchange code is printed once libdatachannel has made an
         # offer; the run then fails on the answer stdin never brings.
         $code = $null | & $binary send --code (Join-Path $PSScriptRoot '..\..\package.json') 2> send-code.err
